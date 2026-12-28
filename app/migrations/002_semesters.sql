@@ -1,0 +1,4 @@
+CREATE TABLE semesters(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL, start TEXT DEFAULT '', end TEXT DEFAULT '');
+ALTER TABLE courses ADD COLUMN semester_id INTEGER REFERENCES semesters(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN recurrence_next_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL;
+CREATE INDEX semesters_owner ON semesters(user_id);

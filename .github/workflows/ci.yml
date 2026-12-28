@@ -1,0 +1,27 @@
+name: StudyFlow checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Python and JavaScript syntax
+        run: |
+          python -m compileall -q app
+          node --check app/static/app.js
+          node --check app/static/ui.js
+          node --check app/static/scheduler.mjs
+      - name: API integration tests
+        run: python -m unittest discover -s app/tests -v
+      - name: Scheduler tests
+        run: TZ=UTC node --test app/tests/scheduler.test.mjs

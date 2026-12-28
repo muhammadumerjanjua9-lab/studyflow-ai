@@ -1,0 +1,2 @@
+# Optional production WSGI server. Local development uses only the standard library.
+gunicorn==23.0.0

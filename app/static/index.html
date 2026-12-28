@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f7fb" />
+    <title>StudyFlow AI · Student workspace</title>
+    <link rel="stylesheet" href="/vendor/bootstrap.min.css" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/vendor/chart.umd.js"></script>
+    <script defer src="/vendor/fullcalendar.min.js"></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div id="shell">
+      <aside id="sidebar" aria-label="Main navigation"></aside>
+      <div id="shade"></div>
+      <div class="workspace">
+        <header class="topbar" id="topbar"></header>
+        <main id="main" tabindex="-1">
+          <div class="loading">
+            <span class="spinner"></span> Loading workspace
+          </div>
+        </main>
+      </div>
+    </div>
+    <div id="overlay"></div>
+    <div id="toasts" aria-live="polite"></div>
+  </body>
+</html>
