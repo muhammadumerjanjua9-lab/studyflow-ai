@@ -1,0 +1,20 @@
+# Changelog
+
+## 1.0.0
+
+First numbered release of StudyFlow AI.
+
+### Added
+
+- Google account creation, sign-in and linking for existing accounts.
+- Password visibility controls for sign-in, registration and password changes.
+- Priority shortlist on the dashboard.
+- Weekly focus consistency chart and consecutive study-day count.
+- Google OAuth setup documentation and automated authentication tests.
+
+### Included
+
+- Student workspaces for tasks, courses, calendars, notes, habits and focus sessions.
+- Study planning, analytics and optional AI assistant integration.
+
+Google sign-in requires OAuth credentials configured on the server.
