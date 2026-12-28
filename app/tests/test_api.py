@@ -15,36 +15,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ai_service
 import server
+from wsgi_client import WsgiClient
 
 
-class Client:
-    def __init__(self, url):
-        self.url = url
-        self.opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
-        )
-
-    def call(self, path, data=None, origin=None):
-        headers = {"Content-Type": "application/json"}
-        if origin:
-            headers["Origin"] = origin
-        req = urllib.request.Request(
-            self.url + "/api/" + path,
-            data=None if data is None else json.dumps(data).encode(),
-            headers=headers,
-        )
-        try:
-            with self.opener.open(req, timeout=10) as r:
-                return r.status, json.load(r)
-        except urllib.error.HTTPError as e:
-            with e:
-                return e.code, json.load(e)
-
-    def register(self, email="student@example.edu"):
-        return self.call(
-            "register",
-            {"name": "Student", "email": email, "password": "correct horse battery"},
-        )
+Client = WsgiClient
 
 
 class ApiTests(unittest.TestCase):
@@ -53,22 +27,16 @@ class ApiTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         server.DB = Path(cls.tmp.name) / "test.sqlite3"
         server.migrate()
-        cls.http = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        cls.thread = threading.Thread(target=cls.http.serve_forever, daemon=True)
-        cls.thread.start()
-        cls.url = "http://127.0.0.1:" + str(cls.http.server_port)
 
     @classmethod
     def tearDownClass(cls):
-        cls.http.shutdown()
-        cls.http.server_close()
         cls.tmp.cleanup()
 
     def setUp(self):
         with server.conn() as c:
             c.execute("DELETE FROM users")
         server.attempts.clear()
-        self.client = Client(self.url)
+        self.client = Client()
 
     def test_authentication_and_security(self):
         self.assertEqual(self.client.call("state")[0], 401)
@@ -126,7 +94,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(
             self.client.call("tasks/" + str(second), {"status": "Done"})[0], 200
         )
-        other = Client(self.url)
+        other = Client()
         other.register("other@example.edu")
         self.assertEqual(
             other.call("tasks/" + str(first), {"title": "Intrusion"})[0], 404

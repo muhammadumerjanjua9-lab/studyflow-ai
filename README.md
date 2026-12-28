@@ -42,6 +42,7 @@ Node is needed for the scheduler tests. GitHub Actions runs syntax checks and au
 - [Product research](app/docs/RESEARCH.md)
 - [Testing report](app/docs/TESTING.md)
 - [Deployment and operations](app/docs/DEPLOYMENT.md)
+- [Google sign-in setup](app/docs/GOOGLE_SIGN_IN.md)
 - [Interface screenshots](app/docs/screenshots)
 
 ## Deployment scope

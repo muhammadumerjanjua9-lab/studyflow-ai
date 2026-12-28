@@ -17,10 +17,11 @@ from email.message import EmailMessage
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ai_service import get_provider
+import google_auth
 
 ROOT = Path(__file__).resolve().parent
 if (ROOT / ".env").exists():
@@ -508,12 +509,13 @@ def state(c, uid):
     reminders(c, uid)
     p = dict(
         c.execute(
-            "SELECT p.*,u.email,u.demo FROM profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=?",
+            "SELECT p.*,u.email,u.demo,u.password_enabled,EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=u.id) AS google_linked FROM profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=?",
             (uid,),
         ).fetchone()
     )
     p["preferences"] = json.loads(p["preferences"])
-    result = {"profile": p, "ai_configured": bool(os.getenv("AI_API_KEY"))}
+    result = {"profile": p, "ai_configured": bool(os.getenv("AI_API_KEY")),
+              "google_configured": google_auth.configured()}
     for table in list(FIELDS) + ["note_history", "ai_interactions", "task_activity"]:
         result[table] = [
             dict(r)
@@ -554,7 +556,7 @@ lock = threading.Lock()
 class Handler(BaseHTTPRequestHandler):
     server_version = "StudyFlow"
 
-    def reply(self, status, obj, cookie=None):
+    def reply(self, status, obj, cookie=None, headers=()):
         if status == 200 and getattr(self, "_db", None):
             self._db.commit()
         b = json.dumps(obj).encode()
@@ -568,6 +570,8 @@ class Handler(BaseHTTPRequestHandler):
                 f"sf_session={cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age={1209600 if cookie else 0}"
                 + secure,
             )
+        for key, value in headers:
+            self.send_header(key, value)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(b)
@@ -593,8 +597,120 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return None
 
+    def oauth_cookie(self, state="", age=600):
+        secure = "; Secure" if os.getenv("COOKIE_SECURE") == "1" else ""
+        return (f"sf_oauth={state}; HttpOnly; SameSite=Lax; Path=/auth/google; "
+                f"Max-Age={age}" + secure)
+
+    def redirect(self, location, cookies=()):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for cookie in cookies:
+            self.send_header("Set-Cookie", cookie)
+        self.end_headers()
+
+    def start_google(self, c, link_hash=None):
+        state, verifier, url = google_auth.new_authorization()
+        c.execute("DELETE FROM oauth_flows WHERE expires<=?", (int(time.time()),))
+        c.execute("INSERT INTO oauth_flows VALUES(?,?,?,?)",
+                  (digest(state), verifier, link_hash, int(time.time()) + 600))
+        c.commit()
+        return state, url
+
+    def google_callback(self):
+        clear = self.oauth_cookie("", 0)
+        def fail(reason="failed"):
+            return self.redirect("/?google_error=" + reason, [clear])
+        if not google_auth.configured():
+            return fail()
+        query = parse_qs(urlparse(self.path).query)
+        state_value = query.get("state", [""])[0]
+        code = query.get("code", [""])[0]
+        try:
+            cookie_state = SimpleCookie(self.headers.get("Cookie", ""))["sf_oauth"].value
+        except (KeyError, ValueError):
+            return fail()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", state_value) or not hmac.compare_digest(
+            state_value.encode(), cookie_state.encode()
+        ):
+            return fail()
+        with conn() as c:
+            flow = c.execute(
+                "SELECT * FROM oauth_flows WHERE state_hash=? AND expires>?",
+                (digest(state_value), int(time.time())),
+            ).fetchone()
+            if not flow:
+                return fail()
+            # Claim the flow before making any outbound request.
+            claimed = c.execute("DELETE FROM oauth_flows WHERE state_hash=?",
+                                (digest(state_value),)).rowcount
+            c.commit()
+            if not claimed or not code:
+                return fail()
+        try:
+            info = google_auth.fetch_identity(code, flow["verifier"])
+            email = info["email"].strip().lower()
+            if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+                return fail()
+            with conn() as c:
+                linked = c.execute("SELECT user_id FROM google_identities WHERE subject=?",
+                                   (info["sub"],)).fetchone()
+                if flow["link_session_hash"]:
+                    row = c.execute(
+                        "SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id "
+                        "WHERE s.token=? AND s.expires>? AND u.demo=0",
+                        (flow["link_session_hash"], int(time.time())),
+                    ).fetchone()
+                    if not row or row["email"].lower() != email or (linked and linked[0] != row["id"]):
+                        return fail("link_mismatch")
+                    existing = c.execute("SELECT subject FROM google_identities WHERE user_id=?",
+                                         (row["id"],)).fetchone()
+                    if existing and existing[0] != info["sub"]:
+                        return fail("link_mismatch")
+                    c.execute("INSERT OR IGNORE INTO google_identities VALUES(?,?)",
+                              (info["sub"], row["id"]))
+                    c.commit()
+                    return self.redirect("/?google_linked=1", [clear])
+                if linked:
+                    uid = linked[0]
+                else:
+                    if c.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+                        return fail("link_required")
+                    name = str(info.get("name") or email.split("@")[0]).strip()[:80]
+                    uid = c.execute(
+                        "INSERT INTO users(email,password,password_enabled) VALUES(?,?,0)",
+                        (email, pw_hash(secrets.token_urlsafe(48))),
+                    ).lastrowid
+                    c.execute("INSERT INTO profiles(user_id,name) VALUES(?,?)", (uid, name))
+                    c.execute("INSERT INTO google_identities VALUES(?,?)", (info["sub"], uid))
+                token = session(c, uid)
+                c.commit()
+            secure = "; Secure" if os.getenv("COOKIE_SECURE") == "1" else ""
+            return self.redirect("/", [clear, f"sf_session={token}; HttpOnly; SameSite=Strict; "
+                                       f"Path=/; Max-Age=1209600{secure}"])
+        except (OSError, ValueError, sqlite3.Error):
+            return fail()
+
     def do_GET(self):
         path = urlparse(self.path).path
+        if path == "/api/auth-config":
+            return self.reply(200, {"google_configured": google_auth.configured()})
+        if path == "/auth/google/start":
+            if not google_auth.configured():
+                return self.redirect("/?google_error=unavailable")
+            with lock:
+                hits = attempts.setdefault(("google", self.client_address[0]), [])
+                hits[:] = [t for t in hits if t > time.time() - 60]
+                if len(hits) >= 20:
+                    return self.reply(429, {"error": "Too many attempts. Try again in a minute."})
+                hits.append(time.time())
+            with conn() as c:
+                state_value, url = self.start_google(c)
+            return self.redirect(url, [self.oauth_cookie(state_value)])
+        if path == "/auth/google/callback":
+            return self.google_callback()
         if path.startswith("/api/"):
             with conn() as c:
                 self._db = c
@@ -739,7 +855,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not row:
                             raise ValueError("Invalid or expired reset link")
                         c.execute(
-                            "UPDATE users SET password=? WHERE id=?",
+                            "UPDATE users SET password=?,password_enabled=1 WHERE id=?",
                             (pw_hash(password), row[0]),
                         )
                         c.execute("DELETE FROM resets WHERE user_id=?", (row[0],))
@@ -783,6 +899,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, state(c, uid), token)
                 if not uid:
                     return self.reply(401, {"error": "Sign in required"})
+                if path == "/api/google/link":
+                    if not google_auth.configured():
+                        raise ValueError("Google sign-in is not configured")
+                    row = c.execute("SELECT demo FROM users WHERE id=?", (uid,)).fetchone()
+                    if row[0]:
+                        raise ValueError("Sign in to a personal account first")
+                    raw = SimpleCookie(self.headers.get("Cookie", ""))["sf_session"].value
+                    state_value, url = self.start_google(c, digest(raw))
+                    return self.reply(200, {"url": url},
+                                      headers=[("Set-Cookie", self.oauth_cookie(state_value))])
                 if path == "/api/logout":
                     raw = SimpleCookie(self.headers.get("Cookie", ""))[
                         "sf_session"
