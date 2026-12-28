@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- Redirect successful Google sign-in and account linking into the workspace.
+- Refresh the session when linking Google and use a cross-site-compatible session cookie.
+- Show persistent guidance when Google sign-in fails and log safe failure details.
+
 ## 1.0.1
 
 - Remove the demo entry point and require a personal account to open a workspace.
