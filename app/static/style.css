@@ -967,6 +967,7 @@ label {
   background: var(--line);
 }
 .google-button {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -978,6 +979,7 @@ label {
   text-decoration: none;
   font-weight: 650;
 }
+.google-status { margin: 7px 0 0; font-size: 12px; }
 .google-button:hover { background: var(--soft); color: var(--purple); }
 .google-g { font-size: 19px; font-weight: 750; color: #4285f4; }
 .momentum-grid { margin-bottom: 17px; }
