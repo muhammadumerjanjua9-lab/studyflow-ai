@@ -16,7 +16,7 @@ gunicorn --bind 127.0.0.1:8000 --workers 2 --threads 4 wsgi:application
 
 Set `COOKIE_SECURE=1`, a private absolute `STUDYFLOW_DB` path, and the HTTPS `PUBLIC_URL`. Configure SMTP and the AI provider only if those features are needed. Restrict filesystem access to the service account. Terminate TLS at the reverse proxy and preserve the original Host header. Do not expose the SQLite file or environment file.
 
-Configure the proxy with request-size and rate limits, especially for registration, demo creation, password recovery and AI requests. In-process rate limits are per worker and reset on restart. Restrict access to the application port to the proxy. Set up process supervision, health monitoring and log retention.
+Configure the proxy with request-size and rate limits, especially for registration, Google sign-in, password recovery and AI requests. In-process rate limits are per worker and reset on restart. Restrict access to the application port to the proxy. Set up process supervision, health monitoring and log retention.
 
 ## Backups and upgrades
 
