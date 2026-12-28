@@ -85,7 +85,12 @@ let S = null,
   timerStart = null,
   timerTask = null;
 let theme = localStorage.getItem("sf-theme") || "light";
+let googleConfigured = false;
 document.documentElement.dataset.theme = theme;
+function passwordField(label, name, autocomplete, minimum = false) {
+  return `<div class="formfield"><label>${label}<span class="password-wrap"><input type="password" name="${name}" required ${minimum ? 'minlength="10" maxlength="128"' : 'maxlength="128"'} autocomplete="${autocomplete}"></span></label><button type="button" class="password-toggle" data-password-toggle aria-label="Show ${label.toLowerCase()}" aria-pressed="false">${icon("eye")}</button>${minimum ? '<small class="password-hint">Use at least 10 characters.</small>' : ""}</div>`;
+}
+const googleButton = () => `<a class="google-button" href="/auth/google/start"><span class="google-g" aria-hidden="true">G</span> Continue with Google</a>`;
 const tones = {
   purple: ["#6955d9", "#efedff"],
   teal: ["#248d80", "#e5f5f1"],
@@ -218,6 +223,7 @@ function dashboard() {
   return `<div class="pagehead"><div><div class="eyebrow">${esc(now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))}</div><h1>${greeting}, ${esc(S.profile.name.split(" ")[0])} <span style="color:var(--purple)">✦</span></h1><p class="sub">Here’s your academic overview for today.</p></div>${button("New task", "new-task")}</div>
  <section class="brief"><div class="brief-copy"><span class="brief-label">${icon("spark")} Study brief</span><h2>Your day, in focus.</h2><p>${upcoming.length ? `You have ${upcoming.length} open deadline${upcoming.length === 1 ? "" : "s"}. Next up is ${esc(upcoming[0].title)}.` : "Your deadlines are clear. Add a task to start planning your day."}</p><button class="brief-link" data-nav="calendar">Open planner ${icon("arrow")}</button> <button class="brief-ai" data-act="daily-brief">${icon("spark")} AI brief</button></div>${orbit()}</section>
  <section class="stats row">${stat("target", (daily.length ? Math.round((dailyDone / daily.length) * 100) : 0) + "%", "Daily productivity", "purple", dailyDone + "/" + daily.length + " tasks")}${stat("calendar", events.length, "Events today", "teal", "Schedule")}${stat("clock", mins(focus), "Focus today", "orange", "Tracked")}${stat("file", upcoming.length, "Open deadlines", "pink", "Upcoming")}</section>
+ ${momentumPanel(tasks)}
  <div class="dashgrid"><section class="panel"><div class="panel-head"><div><h2>Today’s schedule</h2><p class="sub">Your agenda for ${dateFmt(today, { weekday: "long" })}</p></div>${button("Calendar", "go-calendar", "arrow", "btn-quiet")}</div>
  ${events.length ? events.map((e) => `<div class="schedule-row" style="${toneStyle(toneFor(e.course_id))}"><div class="time">${esc(timeFmt(e.start).split(" ")[0])}<small>${esc(timeFmt(e.start).split(" ").slice(1).join(" "))}</small></div><div class="event-line"></div><div><div class="row-title">${esc(e.title)}</div><div class="row-meta">${esc(courseName(e.course_id))}</div></div><span class="pill">${esc(e.kind)}</span></div>`).join("") : empty("No events scheduled today.", "calendar")}</section>
  <section class="panel"><div class="panel-head"><div><h2>Upcoming deadlines</h2><p class="sub">Keep an eye on what’s due</p></div>${button("View all", "go-tasks", "arrow", "btn-quiet")}</div>
@@ -235,6 +241,32 @@ function dashboard() {
  <section class="panel chartpanel"><div class="panel-head"><div><h2>Study activity</h2><p class="sub">Focus minutes over the last 7 days</p></div>${button("Analytics", "go-analytics", "arrow", "btn-quiet")}</div><div class="chart-wrap"><canvas id="activityChart"></canvas></div></section>
  <div class="dashgrid" style="margin-top:17px"><section class="panel"><div class="panel-head"><h2>Active goals</h2>${button("Add goal", "new-goal", "plus", "btn-quiet")}</div>${S.goals.map((g) => `<div class="record"><div class="grow"><div class="row-title">${esc(g.title)}</div><div class="row-meta">${g.progress} of ${g.target}</div><div style="height:6px;background:var(--line);border-radius:8px;margin-top:7px"><div style="height:100%;background:var(--purple);border-radius:8px;width:${Math.min(100, (g.progress / g.target) * 100)}%"></div></div></div>${recordActions("goals", g.id)}</div>`).join("") || empty("Set a goal to track your progress.", "target")}</section>
  <section class="panel"><div class="panel-head"><h2>Study progress</h2></div><p class="sub">${done} of ${tasks.length} tasks complete · ${percent}%</p><div style="height:8px;background:var(--line);border-radius:8px;margin:10px 0 16px"><div style="height:100%;background:var(--purple);border-radius:8px;width:${percent}%"></div></div><p class="sub">Focus goal: ${mins(focus)} / ${mins(S.profile.preferences.focusGoal || 60)} today</p><button class="btn-quiet" data-nav="spark" style="margin-top:10px">${icon("spark")} Open study assistant</button></section></div>`;
+}
+function momentumPanel(tasks) {
+  const priorities = tasks.filter(t => t.status !== "Done").sort((a, b) => {
+    const rank = { High: 0, Medium: 1, Low: 2 };
+    const overdue = t => t.due && t.due.slice(0, 10) <= localDate() ? 0 : 1;
+    return overdue(a) - overdue(b) || rank[a.priority] - rank[b.priority] ||
+      (a.due || "9999").localeCompare(b.due || "9999");
+  }).slice(0, 3);
+  const days = Array.from({length: 7}, (_, i) => {
+    const d = wallNow();
+    d.setDate(d.getDate() - (6 - i));
+    const date = localDate(d);
+    const focus = S.focus_sessions.filter(f => f.started.slice(0, 10) === date)
+      .reduce((sum, f) => sum + f.minutes, 0);
+    return {date, focus, label: d.toLocaleDateString(undefined, {weekday: "short"})};
+  });
+  let streak = 0;
+  for (let i = days.length - 1; i >= 0 && days[i].focus > 0; i--) streak++;
+  const goal = Number(S.profile.preferences.focusGoal) || 60;
+  return `<div class="dashgrid momentum-grid">
+    <section class="panel"><div class="panel-head"><div><div class="eyebrow">Next actions</div><h2>Priority shortlist</h2><p class="sub">Your most pressing open tasks</p></div>${icon("target")}</div>
+    ${priorities.map((t, i) => `<button class="priority-item" data-edit="tasks" data-id="${t.id}"><span class="priority-number">0${i + 1}</span><span class="grow"><strong>${esc(t.title)}</strong><small>${esc(courseName(t.course_id))} · ${esc(t.priority)} priority</small></span>${icon("chevron")}</button>`).join("") || empty("No open tasks. You’re all caught up.", "check")}</section>
+    <section class="panel"><div class="panel-head"><div><div class="eyebrow">Study rhythm</div><h2>Weekly consistency</h2><p class="sub">Focus minutes against your daily goal</p></div>${icon("analytics")}</div>
+    <div class="rhythm-bars">${days.map(d => `<div class="rhythm-day" title="${d.date}: ${mins(d.focus)}"><div class="rhythm-track"><span style="height:${Math.min(100, d.focus / goal * 100)}%"></span></div><small>${esc(d.label)}</small></div>`).join("")}</div>
+    <p class="sub">${streak ? streak + " consecutive day" + (streak === 1 ? "" : "s") + " with focus this week" : "Start a focus session to build your rhythm."}</p><button class="btn-quiet" data-nav="focus">${icon("play")} Open focus timer</button></section>
+  </div>`;
 }
 function chartDraw(range = "Week", measure = "Focus") {
   if (chart) {
@@ -1091,7 +1123,7 @@ function settingsPage() {
  <label style="margin:8px 0"><input type="checkbox" name="habitReminders" ${pref.habitReminders ? "checked" : ""}> Enable daily habit reminders</label>
  <label style="margin:8px 0"><input type="checkbox" name="sound" ${pref.sound ? "checked" : ""}> Play focus completion sound</label>
  <button class="btn-primary-sf" type="submit">Save preferences</button> <button class="btn-secondary-sf" type="button" data-act="onboarding">Run setup wizard</button></form></section>
- <section class="panel chartpanel" style="max-width:760px"><h2>Account and data</h2><p class="sub" style="margin:5px 0 14px">${p.demo ? "You are exploring an isolated demo workspace. Create an account to keep your own workspace." : esc(p.email)}</p><div class="toolbar">${button("Export data", "export", "file", "btn-secondary-sf")}${button(p.demo ? "Create account / sign in" : "Sign out", "account", "user", "btn-secondary-sf")}${p.demo ? "" : button("Change password", "change-password", "settings", "btn-quiet")}</div></section>`
+ <section class="panel chartpanel" style="max-width:760px"><h2>Account and data</h2><p class="sub" style="margin:5px 0 14px">${p.demo ? "You are exploring an isolated demo workspace. Create an account to keep your own workspace." : esc(p.email)}</p><div class="toolbar">${button("Export data", "export", "file", "btn-secondary-sf")}${button(p.demo ? "Create account / sign in" : "Sign out", "account", "user", "btn-secondary-sf")}${!p.demo && p.password_enabled ? button("Change password", "change-password", "settings", "btn-quiet") : ""}${!p.demo && googleConfigured && !p.google_linked ? button("Link Google account", "link-google", "user", "btn-quiet") : ""}</div>${p.google_linked ? '<p class="sub" style="margin-top:12px">Google account connected.</p>' : ""}</section>`
   );
 }
 function notificationPage() {
@@ -1116,8 +1148,9 @@ function authPage(mode = "login") {
     `<div class="authwrap"><section class="panel authcard">${brand()}<div class="eyebrow">Student workspace</div><h1>${register ? "Create your account" : recover ? "Recover password" : reset ? "Set a new password" : "Welcome back"}</h1><p class="sub" style="margin-bottom:18px">${register ? "Start your personalized student workspace." : recover ? "Enter your account email to request a reset link." : "Access your student workspace."}</p>
  <form id="auth-form" data-mode="${mode}">${register ? '<div class="formfield"><label>Your name<input name="name" required maxlength="80"></label></div>' : ""}
  ${reset ? "" : '<div class="formfield"><label>Email<input type="email" name="email" required autocomplete="email"></label></div>'}
- ${recover ? "" : '<div class="formfield"><label>Password<input type="password" name="password" required minlength="10" maxlength="128" autocomplete="' + (register || reset ? "new-password" : "current-password") + '"></label></div>'}
+ ${recover ? "" : passwordField("Password", "password", register || reset ? "new-password" : "current-password", register || reset)}
  <button class="btn-primary-sf" type="submit">${register ? "Create account" : recover ? "Send reset link" : reset ? "Update password" : "Sign in"}</button></form>
+ ${googleConfigured && (register || mode === "login") ? '<div class="auth-divider"><span>or</span></div>' + googleButton() : ""}
  <div class="toolbar" style="margin:16px 0 0"><button class="btn-quiet" data-auth="${register ? "login" : "register"}">${register ? "Sign in" : "Create account"}</button><button class="btn-quiet" data-auth="recover">Forgot password?</button><button class="btn-quiet" data-act="demo">Open demo</button></div></section></div>`;
 }
 function palette() {
@@ -1450,8 +1483,12 @@ const acts = {
   "change-password": () =>
     modal(
       "Change password",
-      `<form id="password-form"><div class="formfield"><label>Current password<input name="current" type="password" required autocomplete="current-password"></label></div><div class="formfield"><label>New password<input name="password" type="password" minlength="10" maxlength="128" required autocomplete="new-password"></label></div><div class="modal-actions"><button class="btn-primary-sf">Change password</button></div></form>`,
+      `<form id="password-form">${passwordField("Current password", "current", "current-password")}${passwordField("New password", "password", "new-password", true)}<div class="modal-actions"><button class="btn-primary-sf">Change password</button></div></form>`,
     ),
+  "link-google": async () => {
+    const result = await api("google/link", {});
+    location.assign(result.url);
+  },
   "timer-toggle": toggleTimer,
   "timer-reset": resetTimer,
   "timer-log": async () => {
@@ -1496,6 +1533,15 @@ document.addEventListener("click", async (e) => {
   }
   try {
     const d = b.dataset;
+    if (b.hasAttribute("data-password-toggle")) {
+      const input = b.closest(".formfield").querySelector("input");
+      const visible = input.type === "password";
+      input.type = visible ? "text" : "password";
+      b.setAttribute("aria-pressed", String(visible));
+      b.setAttribute("aria-label", (visible ? "Hide " : "Show ") + input.name.replace("current", "current password"));
+      b.innerHTML = icon(visible ? "eyeoff" : "eye");
+      return;
+    }
     if (d.nav) {
       go(d.nav);
       return;
@@ -1934,6 +1980,23 @@ document.addEventListener("drop", async (e) => {
 });
 (async () => {
   try {
+    try {
+      googleConfigured = (await api("auth-config")).google_configured;
+    } catch { /* Password sign-in remains available. */ }
+    const params = new URLSearchParams(location.search);
+    if (params.has("google_error")) {
+      const reason = params.get("google_error");
+      history.replaceState({}, "", "/");
+      authPage("login");
+      toast(reason === "link_required" ? "Sign in with your password, then link Google in Settings." :
+        reason === "link_mismatch" ? "Use the Google account matching your StudyFlow email." :
+        "Google sign-in could not be completed. Please try again.", true);
+      return;
+    }
+    if (params.has("google_linked")) {
+      history.replaceState({}, "", "/");
+      toast("Google account connected");
+    }
     if (new URLSearchParams(location.search).has("reset")) {
       authPage("reset");
       return;
