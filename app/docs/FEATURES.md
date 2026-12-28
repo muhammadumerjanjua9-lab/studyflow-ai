@@ -2,7 +2,7 @@
 
 ## Workspace and account
 
-The overview shows today's scheduled events, open deadlines, task completion, tracked focus minutes, goals and study progress. Daily productivity is the percentage of tasks due or completed today that are currently marked done. Demo records are explicitly labeled. New accounts start empty.
+The overview shows today's scheduled events, open deadlines, task completion, tracked focus minutes, goals and study progress. Daily productivity is the percentage of tasks due or completed today that are currently marked done. New accounts start empty.
 
 Register or sign in from the account menu. The setup wizard collects a name, university, semester, study availability, focus goal and optional first course. Settings include themes, timezone, reminders, focus sound, data export and password changes.
 
