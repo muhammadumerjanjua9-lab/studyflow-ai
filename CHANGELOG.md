@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Remove the demo entry point and require a personal account to open a workspace.
+- Show Google sign-in on login and registration, with a setup notice when unconfigured.
+- Disable access through legacy demo sessions without deleting stored records.
+
 ## 1.0.0
 
 First numbered release of StudyFlow AI.

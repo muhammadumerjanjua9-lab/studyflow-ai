@@ -90,7 +90,9 @@ document.documentElement.dataset.theme = theme;
 function passwordField(label, name, autocomplete, minimum = false) {
   return `<div class="formfield"><label>${label}<span class="password-wrap"><input type="password" name="${name}" required ${minimum ? 'minlength="10" maxlength="128"' : 'maxlength="128"'} autocomplete="${autocomplete}"></span></label><button type="button" class="password-toggle" data-password-toggle aria-label="Show ${label.toLowerCase()}" aria-pressed="false">${icon("eye")}</button>${minimum ? '<small class="password-hint">Use at least 10 characters.</small>' : ""}</div>`;
 }
-const googleButton = () => `<a class="google-button" href="/auth/google/start"><span class="google-g" aria-hidden="true">G</span> Continue with Google</a>`;
+const googleButton = () => googleConfigured
+  ? `<a class="google-button" href="/auth/google/start"><span class="google-g" aria-hidden="true">G</span> Continue with Google</a>`
+  : `<button type="button" class="google-button" data-act="google-unavailable"><span class="google-g" aria-hidden="true">G</span> Continue with Google</button><p class="sub google-status">Google sign-in is being configured. Email sign-in is available.</p>`;
 const tones = {
   purple: ["#6955d9", "#efedff"],
   teal: ["#248d80", "#e5f5f1"],
@@ -171,9 +173,9 @@ function chrome() {
         .slice(0, 2)
         .join("")
         .toUpperCase(),
-    )}</span><span><strong>${esc(p?.name || "Your account")}</strong><small>${p?.demo ? "Demo workspace" : esc(p?.university || "Student account")}</small></span>${icon("chevron")}</button></div>`;
+    )}</span><span><strong>${esc(p?.name || "Your account")}</strong><small>${esc(p?.university || "Student account")}</small></span>${icon("chevron")}</button></div>`;
   $("#topbar").innerHTML =
-    `<button class="iconbtn menu-toggle" data-act="menu" aria-label="Open navigation">${icon("menu")}</button><div class="crumb"><span>Workspace</span>${icon("chevron")}<b>${esc(n)}</b></div><div class="topactions">${p?.demo ? '<button class="demo-signup" data-auth="register">Create account</button>' : ""}<button class="searchbtn" data-act="palette" aria-label="Search workspace">${icon("search")}<span>Search anything</span><kbd class="key">⌘ K</kbd></button><button class="iconbtn" data-act="theme" aria-label="Toggle theme">${icon(theme === "light" ? "moon" : "sun")}</button><button class="iconbtn" data-nav="notifications" aria-label="Notifications">${icon("bell")}${S?.notifications.some((x) => !x.read) ? '<i class="dot"></i>' : ""}</button></div>`;
+    `<button class="iconbtn menu-toggle" data-act="menu" aria-label="Open navigation">${icon("menu")}</button><div class="crumb"><span>Workspace</span>${icon("chevron")}<b>${esc(n)}</b></div><div class="topactions"><button class="searchbtn" data-act="palette" aria-label="Search workspace">${icon("search")}<span>Search anything</span><kbd class="key">⌘ K</kbd></button><button class="iconbtn" data-act="theme" aria-label="Toggle theme">${icon(theme === "light" ? "moon" : "sun")}</button><button class="iconbtn" data-nav="notifications" aria-label="Notifications">${icon("bell")}${S?.notifications.some((x) => !x.read) ? '<i class="dot"></i>' : ""}</button></div>`;
 }
 function go(p) {
   document.body.classList.remove("focus-immersive");
@@ -1123,7 +1125,7 @@ function settingsPage() {
  <label style="margin:8px 0"><input type="checkbox" name="habitReminders" ${pref.habitReminders ? "checked" : ""}> Enable daily habit reminders</label>
  <label style="margin:8px 0"><input type="checkbox" name="sound" ${pref.sound ? "checked" : ""}> Play focus completion sound</label>
  <button class="btn-primary-sf" type="submit">Save preferences</button> <button class="btn-secondary-sf" type="button" data-act="onboarding">Run setup wizard</button></form></section>
- <section class="panel chartpanel" style="max-width:760px"><h2>Account and data</h2><p class="sub" style="margin:5px 0 14px">${p.demo ? "You are exploring an isolated demo workspace. Create an account to keep your own workspace." : esc(p.email)}</p><div class="toolbar">${button("Export data", "export", "file", "btn-secondary-sf")}${button(p.demo ? "Create account / sign in" : "Sign out", "account", "user", "btn-secondary-sf")}${!p.demo && p.password_enabled ? button("Change password", "change-password", "settings", "btn-quiet") : ""}${!p.demo && googleConfigured && !p.google_linked ? button("Link Google account", "link-google", "user", "btn-quiet") : ""}</div>${p.google_linked ? '<p class="sub" style="margin-top:12px">Google account connected.</p>' : ""}</section>`
+ <section class="panel chartpanel" style="max-width:760px"><h2>Account and data</h2><p class="sub" style="margin:5px 0 14px">${esc(p.email)}</p><div class="toolbar">${button("Export data", "export", "file", "btn-secondary-sf")}${button("Sign out", "account", "user", "btn-secondary-sf")}${p.password_enabled ? button("Change password", "change-password", "settings", "btn-quiet") : ""}${googleConfigured && !p.google_linked ? button("Link Google account", "link-google", "user", "btn-quiet") : ""}</div>${p.google_linked ? '<p class="sub" style="margin-top:12px">Google account connected.</p>' : ""}</section>`
   );
 }
 function notificationPage() {
@@ -1146,12 +1148,13 @@ function authPage(mode = "login") {
     reset = mode === "reset";
   $("#main").innerHTML =
     `<div class="authwrap"><section class="panel authcard">${brand()}<div class="eyebrow">Student workspace</div><h1>${register ? "Create your account" : recover ? "Recover password" : reset ? "Set a new password" : "Welcome back"}</h1><p class="sub" style="margin-bottom:18px">${register ? "Start your personalized student workspace." : recover ? "Enter your account email to request a reset link." : "Access your student workspace."}</p>
+ ${register || mode === "login" ? googleButton() + '<div class="auth-divider"><span>or use email</span></div>' : ""}
  <form id="auth-form" data-mode="${mode}">${register ? '<div class="formfield"><label>Your name<input name="name" required maxlength="80"></label></div>' : ""}
  ${reset ? "" : '<div class="formfield"><label>Email<input type="email" name="email" required autocomplete="email"></label></div>'}
  ${recover ? "" : passwordField("Password", "password", register || reset ? "new-password" : "current-password", register || reset)}
  <button class="btn-primary-sf" type="submit">${register ? "Create account" : recover ? "Send reset link" : reset ? "Update password" : "Sign in"}</button></form>
- ${googleConfigured && (register || mode === "login") ? '<div class="auth-divider"><span>or</span></div>' + googleButton() : ""}
- <div class="toolbar" style="margin:16px 0 0"><button class="btn-quiet" data-auth="${register ? "login" : "register"}">${register ? "Sign in" : "Create account"}</button><button class="btn-quiet" data-auth="recover">Forgot password?</button><button class="btn-quiet" data-act="demo">Open demo</button></div></section></div>`;
+ 
+ <div class="toolbar" style="margin:16px 0 0"><button class="btn-quiet" data-auth="${register ? "login" : "register"}">${register ? "Sign in" : "Create account"}</button><button class="btn-quiet" data-auth="recover">Forgot password?</button></div></section></div>`;
 }
 function palette() {
   modal(
@@ -1402,7 +1405,7 @@ const acts = {
     if (!S) return authPage();
     modal(
       "Your account",
-      `<p class="sub">${S.profile.demo ? "Create a personal account or sign in to an existing one." : esc(S.profile.email)}</p><div class="modal-actions">${S.profile.demo ? '<button class="btn-secondary-sf" data-auth="login">Sign in</button><button class="btn-primary-sf" data-auth="register">Create account</button>' : '<button class="btn-secondary-sf" data-act="signout">Sign out</button>'}</div>`,
+      `<p class="sub">${esc(S.profile.email)}</p><div class="modal-actions"><button class="btn-secondary-sf" data-act="signout">Sign out</button></div>`,
     );
   },
   signout: async () => {
@@ -1411,15 +1414,7 @@ const acts = {
     authPage();
     toast("Signed out");
   },
-  demo: async () => {
-    const r = await api("demo", {});
-    S = r;
-    restoreChat();
-    applyTheme();
-    page = "overview";
-    closeModal();
-    render();
-  },
+  "google-unavailable": () => toast("Google sign-in is not configured on this server yet.", true),
   recover: () => authPage("recover"),
   export: async () => {
     const r = await api("export");
@@ -2005,7 +2000,8 @@ document.addEventListener("drop", async (e) => {
       S = await api("state");
     } catch (e) {
       if (e.status !== 401) throw e;
-      S = await api("demo", {});
+      authPage("login");
+      return;
     }
     restoreChat();
     if (S.profile.preferences.theme) {

@@ -146,139 +146,6 @@ def stamp(c=None, uid=None):
     return datetime.now(zone).replace(tzinfo=None).isoformat(timespec="minutes")
 
 
-def seed_demo(c):
-    uid = c.execute(
-        "INSERT INTO users(email,password,demo) VALUES(?,?,1)",
-        (secrets.token_hex(12) + "@demo.invalid", pw_hash(secrets.token_urlsafe(24))),
-    ).lastrowid
-    c.execute(
-        "INSERT INTO profiles(user_id,name,university,semester) VALUES(?,?,?,?)",
-        (uid, "Alex Morgan", "Westbridge University", "Fall semester"),
-    )
-    semester = c.execute(
-        "INSERT INTO semesters(user_id,title) VALUES(?,?)", (uid, "Current semester")
-    ).lastrowid
-    courses = []
-    for title, color in [
-        ("Database Systems", "#8065e8"),
-        ("Software Engineering", "#36a99a"),
-        ("Applied Mathematics", "#e49b48"),
-    ]:
-        courses.append(
-            c.execute(
-                "INSERT INTO courses(user_id,title,color,credits,semester_id) VALUES(?,?,?,3,?)",
-                (uid, title, color, semester),
-            ).lastrowid
-        )
-    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    for title, course, kind, priority, offset, dur, status in [
-        ("Database normalization lab", 0, "Assignment", "High", 1, 60, "To do"),
-        ("API design proposal", 1, "Assignment", "High", 2, 90, "In progress"),
-        ("Linear algebra problem set", 2, "Assignment", "Medium", 4, 45, "To do"),
-        ("Review lecture notes", 0, "Task", "Low", 0, 25, "Done"),
-    ]:
-        c.execute(
-            "INSERT INTO tasks(user_id,title,course_id,kind,priority,due,duration,status,completed) VALUES(?,?,?,?,?,?,?,?,?)",
-            (
-                uid,
-                title,
-                courses[course],
-                kind,
-                priority,
-                (today + timedelta(days=offset, hours=17)).isoformat(
-                    timespec="minutes"
-                ),
-                dur,
-                status,
-                stamp() if status == "Done" else "",
-            ),
-        )
-    for hour, minute, length, title, course, kind in [
-        (9, 0, 60, "Database Systems lecture", 0, "Class"),
-        (11, 0, 90, "Software Engineering lab", 1, "Class"),
-        (15, 0, 60, "Math revision", 2, "Study"),
-    ]:
-        start = today + timedelta(hours=hour, minutes=minute)
-        c.execute(
-            "INSERT INTO events(user_id,title,course_id,kind,start,end,recurrence) VALUES(?,?,?,?,?,?,?)",
-            (
-                uid,
-                title,
-                courses[course],
-                kind,
-                start.isoformat(timespec="minutes"),
-                (start + timedelta(minutes=length)).isoformat(timespec="minutes"),
-                "Weekly" if kind == "Class" else "",
-            ),
-        )
-    for days, hour, length, title, course in [
-        (1, 10, 60, "Database Systems seminar", 0),
-        (1, 14, 90, "Engineering workshop", 1),
-        (2, 9, 60, "Mathematics lecture", 2),
-        (3, 11, 60, "Database Systems lecture", 0),
-        (4, 13, 60, "Engineering tutorial", 1),
-    ]:
-        start = today + timedelta(days=days, hours=hour)
-        c.execute(
-            "INSERT INTO events(user_id,title,course_id,kind,start,end,recurrence) VALUES(?,?,?,?,?,?,?)",
-            (
-                uid,
-                title,
-                courses[course],
-                "Class",
-                start.isoformat(timespec="minutes"),
-                (start + timedelta(minutes=length)).isoformat(timespec="minutes"),
-                "Weekly",
-            ),
-        )
-    for days, mins in [(0, 25), (1, 50), (2, 75), (3, 40), (4, 65), (5, 30)]:
-        c.execute(
-            "INSERT INTO focus_sessions(user_id,minutes,started,task_id) VALUES(?,?,?,(SELECT id FROM tasks WHERE user_id=? AND course_id=? LIMIT 1))",
-            (
-                uid,
-                mins,
-                (today - timedelta(days=days) + timedelta(hours=10)).isoformat(
-                    timespec="minutes"
-                ),
-                uid,
-                courses[days % 3],
-            ),
-        )
-    habit = c.execute(
-        "INSERT INTO habits(user_id,title,target) VALUES(?,?,1)", (uid, "Review notes")
-    ).lastrowid
-    for days in range(5):
-        c.execute(
-            "INSERT INTO habit_logs(user_id,habit_id,day,count) VALUES(?,?,?,1)",
-            (uid, habit, (today - timedelta(days=days)).date().isoformat()),
-        )
-    c.execute(
-        "INSERT INTO notes(user_id,course_id,title,body,tags,pinned) VALUES(?,?,?,?,?,1)",
-        (
-            uid,
-            courses[0],
-            "Normalization notes",
-            "<p>Review functional dependencies and the steps from 1NF to 3NF.</p>",
-            "revision",
-        ),
-    )
-    c.execute(
-        "INSERT INTO notes(user_id,course_id,title,body,tags) VALUES(?,?,?,?,?)",
-        (
-            uid,
-            courses[1],
-            "API design principles",
-            "<p>Document resource names, response codes and validation rules.</p>",
-            "design",
-        ),
-    )
-    c.execute(
-        "INSERT INTO goals(user_id,title,target,progress) VALUES(?,?,?,?)",
-        (uid, "Weekly focus sessions", 10, 6),
-    )
-    return uid
-
-
 def session(c, uid):
     raw = secrets.token_urlsafe(32)
     c.execute(
@@ -590,7 +457,7 @@ class Handler(BaseHTTPRequestHandler):
             cookie = SimpleCookie(self.headers.get("Cookie", ""))
             raw = cookie["sf_session"].value
             row = c.execute(
-                "SELECT user_id FROM sessions WHERE token=? AND expires>?",
+                "SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>? AND u.demo=0",
                 (digest(raw), int(time.time())),
             ).fetchone()
             return row[0] if row else None
@@ -758,32 +625,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._db = c
                 uid = self.user(c)
                 if path == "/api/demo":
-                    if not uid:
-                        key = ("demo", self.client_address[0])
-                        with lock:
-                            hits = attempts.setdefault(key, [])
-                            hits[:] = [t for t in hits if t > time.time() - 3600]
-                            if len(hits) >= 30:
-                                return self.reply(
-                                    429,
-                                    {"error": "Demo limit reached. Try again later."},
-                                )
-                            hits.append(time.time())
-                    c.execute(
-                        "DELETE FROM sessions WHERE expires<=?", (int(time.time()),)
-                    )
-                    c.execute(
-                        "DELETE FROM resets WHERE expires<=?", (int(time.time()),)
-                    )
-                    c.execute(
-                        "DELETE FROM users WHERE demo=1 AND created<datetime('now','-7 days') AND id NOT IN (SELECT user_id FROM sessions WHERE expires>?)",
-                        (int(time.time()),),
-                    )
-                    if uid:
-                        return self.reply(200, state(c, uid))
-                    uid = seed_demo(c)
-                    token = session(c, uid)
-                    return self.reply(200, state(c, uid), token)
+                    return self.reply(410, {"error": "Demo workspaces are no longer available."})
                 if path in {
                     "/api/register",
                     "/api/login",

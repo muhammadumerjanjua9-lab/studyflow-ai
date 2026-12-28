@@ -11,7 +11,7 @@ cd app
 python3 server.py
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The first visit creates an isolated, labeled demo workspace with sample records. Use **Create account** for a separate empty workspace and follow the setup wizard. Demo data is not transferred to a new account. Sign in from the account menu or the registration screen.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Sign in or create an account to open your personal workspace and follow the setup wizard. Google sign-in requires the server configuration described in [Google sign-in setup](docs/GOOGLE_SIGN_IN.md).
 
 The server creates and migrates `studyflow.sqlite3` automatically. Browser libraries are included locally, so the application runs without a frontend build or internet access. The local HTTP server is intended for development.
 

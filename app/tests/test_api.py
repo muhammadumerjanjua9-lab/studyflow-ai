@@ -328,16 +328,21 @@ class ApiTests(unittest.TestCase):
             200,
         )
 
-    def test_recovery_configuration_and_demo(self):
+    def test_recovery_configuration_and_demo_disabled(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(
                 self.client.call("recover", {"email": "student@example.edu"})[0], 400
             )
-        status, s = self.client.call("demo", {})
-        self.assertEqual(status, 200)
-        self.assertEqual(s["profile"]["demo"], 1)
-        self.assertTrue(s["tasks"])
-        self.assertTrue(s["focus_sessions"])
+        self.assertEqual(self.client.call("demo", {})[0], 410)
+        self.assertEqual(self.client.call("state")[0], 401)
+        with server.conn() as c:
+            uid = c.execute(
+                "INSERT INTO users(email,password,demo) VALUES(?,?,1)",
+                ("legacy@demo.invalid", server.pw_hash("unused password")),
+            ).lastrowid
+            token = server.session(c, uid)
+        self.client.cookies["sf_session"] = token
+        self.assertEqual(self.client.call("state")[0], 401)
 
 
 if __name__ == "__main__":
