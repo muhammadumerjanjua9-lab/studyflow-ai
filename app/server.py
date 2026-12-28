@@ -434,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
             secure = "; Secure" if os.getenv("COOKIE_SECURE") == "1" else ""
             self.send_header(
                 "Set-Cookie",
-                f"sf_session={cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age={1209600 if cookie else 0}"
+                f"sf_session={cookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age={1209600 if cookie else 0}"
                 + secure,
             )
         for key, value in headers:
@@ -469,6 +469,11 @@ class Handler(BaseHTTPRequestHandler):
         return (f"sf_oauth={state}; HttpOnly; SameSite=Lax; Path=/auth/google; "
                 f"Max-Age={age}" + secure)
 
+    def session_cookie(self, token):
+        secure = "; Secure" if os.getenv("COOKIE_SECURE") == "1" else ""
+        return (f"sf_session={token}; HttpOnly; SameSite=Lax; Path=/; "
+                f"Max-Age=1209600{secure}")
+
     def redirect(self, location, cookies=()):
         self.send_response(302)
         self.send_header("Location", location)
@@ -491,31 +496,33 @@ class Handler(BaseHTTPRequestHandler):
         def fail(reason="failed"):
             return self.redirect("/?google_error=" + reason, [clear])
         if not google_auth.configured():
-            return fail()
+            return fail("unavailable")
         query = parse_qs(urlparse(self.path).query)
+        if query.get("error", [""])[0] == "access_denied":
+            return fail("cancelled")
         state_value = query.get("state", [""])[0]
         code = query.get("code", [""])[0]
         try:
             cookie_state = SimpleCookie(self.headers.get("Cookie", ""))["sf_oauth"].value
         except (KeyError, ValueError):
-            return fail()
+            return fail("state")
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", state_value) or not hmac.compare_digest(
             state_value.encode(), cookie_state.encode()
         ):
-            return fail()
+            return fail("state")
         with conn() as c:
             flow = c.execute(
                 "SELECT * FROM oauth_flows WHERE state_hash=? AND expires>?",
                 (digest(state_value), int(time.time())),
             ).fetchone()
             if not flow:
-                return fail()
+                return fail("state")
             # Claim the flow before making any outbound request.
             claimed = c.execute("DELETE FROM oauth_flows WHERE state_hash=?",
                                 (digest(state_value),)).rowcount
             c.commit()
             if not claimed or not code:
-                return fail()
+                return fail("state")
         try:
             info = google_auth.fetch_identity(code, flow["verifier"])
             email = info["email"].strip().lower()
@@ -538,8 +545,10 @@ class Handler(BaseHTTPRequestHandler):
                         return fail("link_mismatch")
                     c.execute("INSERT OR IGNORE INTO google_identities VALUES(?,?)",
                               (info["sub"], row["id"]))
+                    c.execute("DELETE FROM sessions WHERE token=?", (flow["link_session_hash"],))
+                    token = session(c, row["id"])
                     c.commit()
-                    return self.redirect("/?google_linked=1", [clear])
+                    return self.redirect("/?google=linked", [clear, self.session_cookie(token)])
                 if linked:
                     uid = linked[0]
                 else:
@@ -554,11 +563,12 @@ class Handler(BaseHTTPRequestHandler):
                     c.execute("INSERT INTO google_identities VALUES(?,?)", (info["sub"], uid))
                 token = session(c, uid)
                 c.commit()
-            secure = "; Secure" if os.getenv("COOKIE_SECURE") == "1" else ""
-            return self.redirect("/", [clear, f"sf_session={token}; HttpOnly; SameSite=Strict; "
-                                       f"Path=/; Max-Age=1209600{secure}"])
-        except (OSError, ValueError, sqlite3.Error):
-            return fail()
+            return self.redirect("/?google=success", [clear, self.session_cookie(token)])
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            # Do not log URLs, tokens, codes, credentials or response bodies.
+            print("Google sign-in failed:", type(exc).__name__,
+                  "HTTP status:", getattr(exc, "code", "none"), flush=True)
+            return fail("provider")
 
     def do_GET(self):
         path = urlparse(self.path).path
