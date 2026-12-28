@@ -86,6 +86,7 @@ let S = null,
   timerTask = null;
 let theme = localStorage.getItem("sf-theme") || "light";
 let googleConfigured = false;
+let authNotice = "";
 document.documentElement.dataset.theme = theme;
 function passwordField(label, name, autocomplete, minimum = false) {
   return `<div class="formfield"><label>${label}<span class="password-wrap"><input type="password" name="${name}" required ${minimum ? 'minlength="10" maxlength="128"' : 'maxlength="128"'} autocomplete="${autocomplete}"></span></label><button type="button" class="password-toggle" data-password-toggle aria-label="Show ${label.toLowerCase()}" aria-pressed="false">${icon("eye")}</button>${minimum ? '<small class="password-hint">Use at least 10 characters.</small>' : ""}</div>`;
@@ -1148,6 +1149,7 @@ function authPage(mode = "login") {
     reset = mode === "reset";
   $("#main").innerHTML =
     `<div class="authwrap"><section class="panel authcard">${brand()}<div class="eyebrow">Student workspace</div><h1>${register ? "Create your account" : recover ? "Recover password" : reset ? "Set a new password" : "Welcome back"}</h1><p class="sub" style="margin-bottom:18px">${register ? "Start your personalized student workspace." : recover ? "Enter your account email to request a reset link." : "Access your student workspace."}</p>
+ ${authNotice ? `<p class="notice" role="alert">${esc(authNotice)}</p>` : ""}
  ${register || mode === "login" ? googleButton() + '<div class="auth-divider"><span>or use email</span></div>' : ""}
  <form id="auth-form" data-mode="${mode}">${register ? '<div class="formfield"><label>Your name<input name="name" required maxlength="80"></label></div>' : ""}
  ${reset ? "" : '<div class="formfield"><label>Email<input type="email" name="email" required autocomplete="email"></label></div>'}
@@ -1981,13 +1983,21 @@ document.addEventListener("drop", async (e) => {
     const params = new URLSearchParams(location.search);
     if (params.has("google_error")) {
       const reason = params.get("google_error");
+      const messages = {
+        link_required: "This email already has a password account. Sign in with your password, then link Google in Settings.",
+        link_mismatch: "Use the Google account matching your StudyFlow email.",
+        cancelled: "Google sign-in was cancelled. You can try again.",
+        state: "Your Google sign-in session expired or its cookie was missing. Please try again in the same browser.",
+        provider: "Google sign-in could not be completed. Please try again or contact the site administrator.",
+        unavailable: "Google sign-in has not been configured yet.",
+      };
+      authNotice = messages[reason] || "Google sign-in could not be completed. Please try again.";
       history.replaceState({}, "", "/");
       authPage("login");
-      toast(reason === "link_required" ? "Sign in with your password, then link Google in Settings." :
-        reason === "link_mismatch" ? "Use the Google account matching your StudyFlow email." :
-        "Google sign-in could not be completed. Please try again.", true);
       return;
     }
+    const googleResult = params.get("google");
+    if (googleResult) history.replaceState({}, "", "/");
     if (params.has("google_linked")) {
       history.replaceState({}, "", "/");
       toast("Google account connected");
@@ -2000,6 +2010,7 @@ document.addEventListener("drop", async (e) => {
       S = await api("state");
     } catch (e) {
       if (e.status !== 401) throw e;
+      if (googleResult) authNotice = "Your browser did not retain the sign-in session. Allow cookies for StudyFlow and try again.";
       authPage("login");
       return;
     }
@@ -2009,6 +2020,7 @@ document.addEventListener("drop", async (e) => {
       document.documentElement.dataset.theme = theme;
     }
     render();
+    if (googleResult) toast(googleResult === "linked" ? "Google account connected and signed in" : "Signed in with Google");
   } catch (err) {
     $("#main").innerHTML = empty(err.message, "bell");
     toast(err.message, true);
