@@ -50,13 +50,13 @@ class GoogleTests(unittest.TestCase):
         identity = {"sub": "google-123", "email": "student@example.edu", "name": "Student"}
         state = self.start()
         with patch.object(server.google_auth, "fetch_identity", return_value=identity):
-            self.assertEqual(self.callback(state), "/")
+            self.assertEqual(self.callback(state), "/?google=success")
             _, data = self.client.call("state")
             self.assertEqual(data["profile"]["google_linked"], 1)
             self.assertEqual(data["profile"]["password_enabled"], 0)
             self.assertIn("google_error", self.callback(state))
             state = self.start()
-            self.assertEqual(self.callback(state), "/")
+            self.assertEqual(self.callback(state), "/?google=success")
             _, again = self.client.call("state")
             self.assertEqual(again["profile"]["user_id"], data["profile"]["user_id"])
 
@@ -69,8 +69,31 @@ class GoogleTests(unittest.TestCase):
             status, result = self.client.call("google/link", {})
             self.assertEqual(status, 200)
             state = parse_qs(urlsplit(result["url"]).query)["state"][0]
-            self.assertEqual(self.callback(state), "/?google_linked=1")
+            self.assertEqual(self.callback(state), "/?google=linked")
         self.assertEqual(self.client.call("state")[1]["profile"]["google_linked"], 1)
+
+    def test_callback_sets_session_cookie_for_redirect(self):
+        state = self.start()
+        identity = {"sub": "google-cookie", "email": "cookie@example.edu"}
+        with patch.object(server.google_auth, "fetch_identity", return_value=identity):
+            status, headers, _ = self.client.request(
+                "/auth/google/callback?" + urlencode({"state": state, "code": "test-code"})
+            )
+        self.assertEqual(status, 302)
+        self.assertEqual(dict(headers)["Location"], "/?google=success")
+        cookies = [v for k, v in headers if k == "Set-Cookie" and v.startswith("sf_session=")]
+        self.assertEqual(len(cookies), 1)
+        self.assertIn("HttpOnly", cookies[0])
+        self.assertIn("SameSite=Lax", cookies[0])
+        self.assertEqual(self.client.call("state")[0], 200)
+
+    def test_provider_failure_and_cancel_are_visible(self):
+        state = self.start()
+        with patch.object(server.google_auth, "fetch_identity", side_effect=OSError("offline")):
+            self.assertEqual(self.callback(state), "/?google_error=provider")
+        status, headers, _ = self.client.request("/auth/google/callback?error=access_denied")
+        self.assertEqual(status, 302)
+        self.assertEqual(dict(headers)["Location"], "/?google_error=cancelled")
 
     def test_state_and_link_mismatch(self):
         state = self.start()
