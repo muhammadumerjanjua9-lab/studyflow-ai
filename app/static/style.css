@@ -1446,3 +1446,15 @@ label {
     padding: 13px;
   }
 }
+
+.phase-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(145px,1fr)); gap: 14px; }
+.phase-tile { display: flex; flex-direction: column; gap: 5px; background: var(--surface, #f4f2ff); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.phase-tile strong { font-size: 1.8rem; color: var(--purple); }
+.phase-tile span { color: var(--muted); }
+.badge-card h2 { margin-top: 12px; }
+.badge-symbol { display: inline-flex; padding: 12px; border-radius: 14px; background: var(--line); color: var(--muted); }
+.badge-symbol.earned { color: #fff; background: var(--purple); }
+.phase-grid progress, .activity-row progress { width: 100%; accent-color: var(--purple); }
+.activity-row { display: grid; grid-template-columns: 105px 1fr 35px; align-items: center; gap: 12px; margin: 12px 0; }
+#sidebar > nav { overflow-y: auto; min-height: 0; }
+#sidebar > .brand, #sidebar > .sidebottom, #sidebar > .side-label { flex-shrink: 0; }
