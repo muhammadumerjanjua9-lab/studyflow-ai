@@ -22,6 +22,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ai_service import get_provider
 import google_auth
+import phase3
+from pwa_icons import ICONS
+import base64
 
 ROOT = Path(__file__).resolve().parent
 if (ROOT / ".env").exists():
@@ -373,16 +376,18 @@ def reminders(c, uid):
 
 
 def state(c, uid):
+    phase3.visit(c, uid)
     reminders(c, uid)
     p = dict(
         c.execute(
-            "SELECT p.*,u.email,u.demo,u.password_enabled,EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=u.id) AS google_linked FROM profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=?",
+            "SELECT p.*,u.email,u.demo,u.password_enabled,u.is_admin,EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=u.id) AS google_linked FROM profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=?",
             (uid,),
         ).fetchone()
     )
     p["preferences"] = json.loads(p["preferences"])
     result = {"profile": p, "ai_configured": bool(os.getenv("AI_API_KEY")),
               "google_configured": google_auth.configured()}
+    result["achievements"] = phase3.achievements(c, uid)
     for table in list(FIELDS) + ["note_history", "ai_interactions", "task_activity"]:
         result[table] = [
             dict(r)
@@ -405,6 +410,7 @@ def ai_call(c, uid, prompt):
         "notifications",
         "habit_logs",
         "task_activity",
+        "achievements",
     ):
         context.pop(key, None)
     c.commit()  # Release the SQLite write lock before the network request.
@@ -596,10 +602,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(401, {"error": "Sign in required"})
                 if path == "/api/state":
                     return self.reply(200, state(c, uid))
+                if path == "/api/weekly-report":
+                    return self.reply(200, phase3.weekly(c, uid, stamp(c, uid)))
+                if path == "/api/admin":
+                    if not c.execute("SELECT is_admin FROM users WHERE id=?", (uid,)).fetchone()[0]:
+                        return self.reply(403, {"error": "Administrator access required"})
+                    return self.reply(200, phase3.admin_metrics(c))
                 if path == "/api/export":
                     return self.reply(200, state(c, uid))
                 return self.reply(404, {"error": "Not found"})
         root = ROOT / "static"
+        if path in ("/", "/index.html"):
+            with conn() as c:
+                phase3.page_view(c)
+        if path in ("/icon-192.png", "/icon-512.png"):
+            data = base64.b64decode(ICONS[int(path[6:9])])
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         f = (root / path.lstrip("/")).resolve()
         if path == "/":
             f = root / "index.html"
@@ -610,7 +633,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header(
             "Content-Type",
-            mimetypes.guess_type(str(f))[0] or "application/octet-stream",
+            {".webmanifest": "application/manifest+json", ".mjs": "text/javascript", ".js": "text/javascript"}.get(f.suffix)
+            or mimetypes.guess_type(str(f))[0] or "application/octet-stream",
         )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -751,6 +775,26 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, state(c, uid), token)
                 if not uid:
                     return self.reply(401, {"error": "Sign in required"})
+                if path == "/api/weekly-report":
+                    report = phase3.weekly(c, uid, stamp(c, uid))
+                    if report["report"]:
+                        return self.reply(200, report)
+                    if not os.getenv("AI_API_KEY"):
+                        raise ValueError("AI is not configured on this server.")
+                    with lock:
+                        hits = attempts.setdefault(("weekly", uid), [])
+                        hits[:] = [t for t in hits if t > time.time() - 60]
+                        if hits:
+                            return self.reply(429, {"error": "Please wait a minute before trying again."})
+                        hits.append(time.time())
+                    c.commit()
+                    output = get_provider().generate(
+                        "Write a concise weekly study reflection with practical suggestions based only on these metrics. Return an empty tasks array.",
+                        {"week_start": report["week_start"], "metrics": report["metrics"]},
+                    )["answer"]
+                    c.execute("INSERT OR IGNORE INTO weekly_reports(user_id,week_start,report) VALUES(?,?,?)",
+                              (uid, report["week_start"], output))
+                    return self.reply(200, phase3.weekly(c, uid, stamp(c, uid)))
                 if path == "/api/google/link":
                     if not google_auth.configured():
                         raise ValueError("Google sign-in is not configured")

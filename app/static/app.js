@@ -58,9 +58,22 @@ const nav = [
   ["habits", "Habits"],
   ["notes", "Notes"],
   ["analytics", "Analytics"],
+  ["reports", "Weekly report"],
+  ["badges", "Achievements"],
+  ["admin", "Admin dashboard"],
   ["spark", "AI assistant"],
 ];
 const names = Object.fromEntries(nav);
+let reportData = null, adminData = null, installPrompt = null;
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPrompt = event;
+  if (page === "settings") render();
+});
+window.addEventListener("appinstalled", () => { installPrompt = null; });
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+}
 names.settings = "Settings";
 names.notifications = "Notifications";
 let previousFocus = null,
@@ -167,7 +180,7 @@ function chrome() {
     p = S?.profile;
   $("#sidebar").innerHTML =
     brand() +
-    `<div class="side-label">WORKSPACE</div><nav>${nav.map(([key, label]) => `<button class="navitem ${page === key ? "active" : ""}" data-nav="${key}" ${page === key ? 'aria-current="page"' : ""}>${icon(key)}${label}${key === "tasks" && S ? '<span class="navcount">' + S.tasks.filter((t) => t.status !== "Done" && !t.archived).length + "</span>" : ""}</button>`).join("")}</nav><div class="sidebottom"><button class="navitem ${page === "settings" ? "active" : ""}" data-nav="settings">${icon("settings")}Settings</button><button class="sideprofile" data-act="account"><span class="avatar">${esc(
+    `<div class="side-label">WORKSPACE</div><nav>${nav.filter(([key]) => key !== "admin" || S?.profile.is_admin).map(([key, label]) => `<button class="navitem ${page === key ? "active" : ""}" data-nav="${key}" ${page === key ? 'aria-current="page"' : ""}>${icon(key)}${label}${key === "tasks" && S ? '<span class="navcount">' + S.tasks.filter((t) => t.status !== "Done" && !t.archived).length + "</span>" : ""}</button>`).join("")}</nav><div class="sidebottom"><button class="navitem ${page === "settings" ? "active" : ""}" data-nav="settings">${icon("settings")}Settings</button><button class="sideprofile" data-act="account"><span class="avatar">${esc(
       (p?.name || "U")
         .split(" ")
         .map((x) => x[0])
@@ -179,6 +192,7 @@ function chrome() {
     `<button class="iconbtn menu-toggle" data-act="menu" aria-label="Open navigation">${icon("menu")}</button><div class="crumb"><span>Workspace</span>${icon("chevron")}<b>${esc(n)}</b></div><div class="topactions"><button class="searchbtn" data-act="palette" aria-label="Search workspace">${icon("search")}<span>Search anything</span><kbd class="key">⌘ K</kbd></button><button class="iconbtn" data-act="theme" aria-label="Toggle theme">${icon(theme === "light" ? "moon" : "sun")}</button><button class="iconbtn" data-nav="notifications" aria-label="Notifications">${icon("bell")}${S?.notifications.some((x) => !x.read) ? '<i class="dot"></i>' : ""}</button></div>`;
 }
 function go(p) {
+  if (p === "admin" && !S?.profile.is_admin) return;
   document.body.classList.remove("focus-immersive");
   page = p;
   courseId = null;
@@ -186,6 +200,7 @@ function go(p) {
   document.body.classList.remove("nav-open");
   closeModal();
   render();
+  if (p === "reports" || p === "admin") loadPhasePage(p);
   window.scrollTo(0, 0);
 }
 function heading(title, sub, action = "") {
@@ -1101,6 +1116,51 @@ function aiPage() {
  <form id="ai-form"><textarea name="prompt" required maxlength="3000" placeholder="Ask about your upcoming exams or study schedule…" ${S.ai_configured ? "" : "disabled"}></textarea><div class="modal-actions"><button class="btn-primary-sf" ${S.ai_configured ? "" : "disabled"}>Send request ${icon("arrow")}</button></div></form></section>`
   );
 }
+let phaseRequest = 0, phaseError = "";
+async function loadPhasePage(p) {
+  const request = ++phaseRequest, uid = S?.profile.user_id;
+  phaseError = "";
+  if (p === "reports") reportData = null;
+  if (p === "admin") adminData = null;
+  try {
+    const data = await api(p === "reports" ? "weekly-report" : "admin");
+    if (request !== phaseRequest || page !== p || S?.profile.user_id !== uid) return;
+    if (p === "reports") reportData = data;
+    else adminData = data;
+  } catch (error) {
+    if (request !== phaseRequest || page !== p || S?.profile.user_id !== uid) return;
+    phaseError = error.message;
+  }
+  render();
+}
+function phasePlaceholder() {
+  return `<section class="panel"><p class="sub">${esc(phaseError || "Loading…")}</p></section>`;
+}
+function reportPage() {
+  const h = heading("Weekly report", "Review your study activity for the current Monday–Sunday week.");
+  if (!reportData) return h + phasePlaceholder();
+  const r = reportData, m = r.metrics;
+  return h + `<section class="panel"><div class="panel-head"><h2>${esc(r.week_start)} – ${esc(r.week_end)}</h2></div>
+  <div class="phase-grid">${[[m.focus_minutes,"Focus minutes"],[m.focus_sessions,"Focus sessions"],[m.completed_tasks,"Tasks completed"],[m.habit_checkins,"Habit check-ins"]].map(([v,l]) => `<div class="phase-tile"><strong>${esc(v)}</strong><span>${esc(l)}</span></div>`).join("")}</div></section>
+  <section class="panel chartpanel"><h2>AI reflection</h2>${r.report ? `<p class="note-body">${esc(r.report)}</p>` :
+    `<p class="sub">Generate suggestions using only the totals above. This sends those totals to the configured AI provider.</p>
+    ${S.ai_configured ? button("Generate reflection","generate-weekly","spark","btn-primary-sf") : '<p class="sub">AI is not configured on this server.</p>'}</`}</section>`;
+}
+function badgesPage() {
+  return heading("Achievements", "Earn badges as you study and complete goals.") +
+    `<div class="phase-grid">${(S.achievements || []).map(b => `<section class="panel badge-card"><span class="badge-symbol ${b.earned ? "earned" : ""}">${icon("badges")}</span>
+    <h2>${esc(b.name)}</h2><p class="sub">${esc(b.description)}</p>
+    <progress max="${b.target}" value="${b.progress}"></progress><p class="sub">${b.earned ? "Earned" : `${b.progress} / ${b.target}`}</p></section>`).join("")}</div>`;
+}
+function adminPage() {
+  const h = heading("Admin dashboard", "Aggregate site activity and database status.");
+  if (!adminData) return h + phasePlaceholder();
+  const a = adminData, max = Math.max(1, ...a.days.map(d => d.active_users));
+  return h + `<section class="panel"><div class="phase-grid">${[[a.users,"Accounts"],[a.registrations_today,"New today (UTC)"],[a.page_views_today,"Page views today"],[a.tasks,"Tasks"],[a.focus_sessions,"Focus sessions"]].map(([v,l]) => `<div class="phase-tile"><strong>${esc(v)}</strong><span>${esc(l)}</span></div>`).join("")}</div></section>
+  <section class="panel chartpanel"><h2>Daily active accounts</h2><p class="sub">Signed-in workspace activity, UTC, last seven days.</p>
+  ${a.days.map(d => `<div class="activity-row"><span>${esc(d.day)}</span><progress max="${max}" value="${d.active_users}"></progress><b>${d.active_users}</b></div><p class="sub">Page views · ${d.page_views}</p>`).join("")}</section>
+  <section class="panel chartpanel"><h2>Database</h2><p class="sub">${esc(a.database)}</p></section>`;
+}
 function settingsPage() {
   const p = S.profile,
     pref = p.preferences || {};
@@ -1126,6 +1186,7 @@ function settingsPage() {
  <label style="margin:8px 0"><input type="checkbox" name="habitReminders" ${pref.habitReminders ? "checked" : ""}> Enable daily habit reminders</label>
  <label style="margin:8px 0"><input type="checkbox" name="sound" ${pref.sound ? "checked" : ""}> Play focus completion sound</label>
  <button class="btn-primary-sf" type="submit">Save preferences</button> <button class="btn-secondary-sf" type="button" data-act="onboarding">Run setup wizard</button></form></section>
+ <section class="panel chartpanel" style="max-width:760px"><h2>Install StudyFlow</h2><p class="sub">Add StudyFlow to your home screen for quick access.</p>${button("Install app", "install-app", "plus", "btn-secondary-sf")}</section>
  <section class="panel chartpanel" style="max-width:760px"><h2>Account and data</h2><p class="sub" style="margin:5px 0 14px">${esc(p.email)}</p><div class="toolbar">${button("Export data", "export", "file", "btn-secondary-sf")}${button("Sign out", "account", "user", "btn-secondary-sf")}${p.password_enabled ? button("Change password", "change-password", "settings", "btn-quiet") : ""}${googleConfigured && !p.google_linked ? button("Link Google account", "link-google", "user", "btn-quiet") : ""}</div>${p.google_linked ? '<p class="sub" style="margin-top:12px">Google account connected.</p>' : ""}</section>`
   );
 }
@@ -1143,6 +1204,8 @@ function authPage(mode = "login") {
   document.body.classList.add("auth-mode");
   page = "auth";
   S = null;
+  reportData = adminData = null;
+  phaseRequest++;
   chrome();
   const register = mode === "register",
     recover = mode === "recover",
@@ -1253,6 +1316,9 @@ function render() {
     habits: habitPage,
     notes: notesPage,
     analytics: analyticsPage,
+    reports: reportPage,
+    badges: badgesPage,
+    admin: adminPage,
     spark: aiPage,
     settings: settingsPage,
     notifications: notificationPage,
@@ -1368,6 +1434,25 @@ async function completeTask(id) {
   }
 }
 const acts = {
+  "generate-weekly": async () => {
+    const uid = S?.profile.user_id;
+    toast("Generating reflection…");
+    const data = await api("weekly-report", {});
+    if (page === "reports" && S?.profile.user_id === uid) {
+      reportData = data;
+      render();
+      toast("Reflection ready");
+    }
+  },
+  "install-app": async () => {
+    if (installPrompt) {
+      const prompt = installPrompt;
+      installPrompt = null;
+      await prompt.prompt();
+    } else {
+      modal("Install StudyFlow", '<p class="sub">On Android or desktop, open your browser menu and choose Install app or Add to Home screen. On iPhone or iPad, use Safari’s Share menu and choose Add to Home Screen.</p><p class="sub">Installation requires HTTPS or localhost.</p>');
+    }
+  },
   "new-task": () => editRecord("tasks"),
   "new-course": () => editRecord("courses"),
   "new-event": () => editRecord("events"),

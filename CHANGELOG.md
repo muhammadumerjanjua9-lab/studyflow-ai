@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Add installable PWA with an offline fallback for public assets.
+- Add a host-provisioned admin dashboard with aggregate activity and database status.
+- Add weekly study reports with optional AI reflections and seven persistent achievement badges.
+- Add migration 007, Phase 3 documentation and automated tests.
+
 ## 1.0.2
 
 - Redirect successful Google sign-in and account linking into the workspace.
