@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Add Workflow AI foundation and a reviewable study planner for exams, assignments and general goals.
+- Support optional AI task suggestions with a template fallback and conflict-aware calendar blocks.
+- Save reviewed plans atomically with retry protection; add migration 008 and tests.
+
 ## 1.3.0
 
 - Add installable PWA with an offline fallback for public assets.

@@ -1458,3 +1458,14 @@ label {
 .activity-row { display: grid; grid-template-columns: 105px 1fr 35px; align-items: center; gap: 12px; margin: 12px 0; }
 #sidebar > nav { overflow-y: auto; min-height: 0; }
 #sidebar > .brand, #sidebar > .sidebottom, #sidebar > .side-label { flex-shrink: 0; }
+
+.workflow-panel { max-width: 900px; }
+.workflow-panel > .sub { margin: 10px 0 16px; }
+.workflow-check { display: flex; align-items: center; gap: 9px; margin: 8px 0; }
+.workflow-check input { width: auto; margin: 0; }
+.workflow-task { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 16px; }
+.workflow-task h3 { margin: 0 0 12px; }
+.workflow-slot { background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 8px 0; }
+@media (max-width: 600px) {
+  .workflow-panel .twofield { grid-template-columns: 1fr; gap: 0; }
+}

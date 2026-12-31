@@ -58,6 +58,7 @@ const nav = [
   ["habits", "Habits"],
   ["notes", "Notes"],
   ["analytics", "Analytics"],
+  ["workflow", "Workflow AI"],
   ["reports", "Weekly report"],
   ["badges", "Achievements"],
   ["admin", "Admin dashboard"],
@@ -65,6 +66,7 @@ const nav = [
 ];
 const names = Object.fromEntries(nav);
 let reportData = null, adminData = null, installPrompt = null;
+let workflowDraft = null, workflowPlan = null, workflowKey = null;
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault();
   installPrompt = event;
@@ -1161,6 +1163,58 @@ function adminPage() {
   ${a.days.map(d => `<div class="activity-row"><span>${esc(d.day)}</span><progress max="${max}" value="${d.active_users}"></progress><b>${d.active_users}</b></div><p class="sub">Page views · ${d.page_views}</p>`).join("")}</section>
   <section class="panel chartpanel"><h2>Database</h2><p class="sub">${esc(a.database)}</p></section>`;
 }
+function workflowPage() {
+  if (!workflowDraft) {
+    const deadline = wallNow();
+    deadline.setDate(deadline.getDate() + 7);
+    deadline.setHours(18, 0, 0, 0);
+    workflowDraft = { goal: "", kind: "Exam", deadline: toLocal(deadline),
+      daily_minutes: 60, course_id: "", use_ai: false };
+  }
+  const d = workflowDraft;
+  const h = heading("Workflow AI", "Turn a study goal into tasks and calendar blocks you can review.");
+  if (!workflowPlan) return h + `<section class="panel workflow-panel">
+    <div class="panel-head"><h2>Plan a study goal</h2></div>
+    <form id="workflow-generate">
+      <div class="formfield"><label>Study goal<input name="goal" maxlength="300" required placeholder="Prepare for my database exam" value="${esc(d.goal)}"></label></div>
+      <div class="twofield">
+        <div class="formfield"><label>Plan type<select name="kind">${["Exam","Assignment","General"].map(k => `<option ${d.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select></label></div>
+        <div class="formfield"><label>Course<select name="course_id"><option value="">No course</option>${S.courses.map(c => `<option value="${c.id}" ${String(d.course_id) === String(c.id) ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label></div>
+      </div>
+      <div class="twofield">
+        <div class="formfield"><label>Deadline<input type="datetime-local" name="deadline" required value="${esc(d.deadline)}"></label></div>
+        <div class="formfield"><label>Daily study minutes<input type="number" name="daily_minutes" min="30" max="240" required value="${d.daily_minutes}"></label></div>
+      </div>
+      <label class="workflow-check"><input type="checkbox" name="use_ai" ${d.use_ai ? "checked" : ""} ${S.ai_configured ? "" : "disabled"}> Use AI to suggest tasks</label>
+      <p class="sub">${S.ai_configured ? "Optional. Sends your goal, plan type, deadline and daily minutes to the configured AI provider. Usage may incur charges." : "AI is not configured. A built-in study template is available."} Your study hours and calendar are checked on the server.</p>
+      <button type="submit" class="btn-primary-sf">Generate plan</button>
+    </form></section>`;
+  const p = workflowPlan;
+  return h + `<section class="panel workflow-panel">
+    <div class="panel-head"><h2>Review your plan</h2></div>
+    <p class="sub">${p.source === "ai" ? "AI suggestions" : "Study template"} · ${esc(p.request.goal)} · Deadline ${esc(p.request.deadline.replace("T", " "))}</p>
+    ${p.notice ? `<p class="notice">${esc(p.notice)}</p>` : ""}
+    <p class="sub">Edit tasks and block times. Uncheck any blocks you do not want to schedule. Saving creates all listed tasks and the selected blocks.</p>
+    <form id="workflow-save">
+      ${p.tasks.map((t,i) => `<section class="workflow-task">
+        <h3>Task ${i+1}</h3>
+        <div class="formfield"><label>Title<input required maxlength="200" data-wtask="${i}" data-field="title" value="${esc(t.title)}"></label></div>
+        <div class="twofield">
+          <div class="formfield"><label>Minutes<input type="number" min="5" max="240" required data-wtask="${i}" data-field="duration" value="${t.duration}"></label></div>
+          <div class="formfield"><label>Priority<select data-wtask="${i}" data-field="priority">${["Low","Medium","High"].map(v => `<option ${t.priority === v ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
+        </div>
+        ${p.slots.map((s,j) => s.task_index !== i ? "" : `<div class="workflow-slot">
+          <label class="workflow-check"><input type="checkbox" data-wslot="${j}" data-field="selected" ${s.selected ? "checked" : ""}> Include study block</label>
+          <div class="twofield">
+            <div class="formfield"><label>Start<input type="datetime-local" required data-wslot="${j}" data-field="start" value="${esc(s.start)}"></label></div>
+            <div class="formfield"><label>End<input type="datetime-local" required data-wslot="${j}" data-field="end" value="${esc(s.end)}"></label></div>
+          </div></div>`).join("")}
+        ${p.remaining[i] ? `<p class="sub">Initially unscheduled: ${p.remaining[i]} minutes.</p>` : ""}
+      </section>`).join("")}
+      <div class="toolbar"><button type="submit" class="btn-primary-sf">Save approved plan</button>
+      <button type="button" class="btn-secondary-sf" data-act="workflow-edit">Edit goal</button></div>
+    </form></section>`;
+}
 function settingsPage() {
   const p = S.profile,
     pref = p.preferences || {};
@@ -1205,6 +1259,7 @@ function authPage(mode = "login") {
   page = "auth";
   S = null;
   reportData = adminData = null;
+  workflowDraft = workflowPlan = workflowKey = null;
   phaseRequest++;
   chrome();
   const register = mode === "register",
@@ -1316,6 +1371,7 @@ function render() {
     habits: habitPage,
     notes: notesPage,
     analytics: analyticsPage,
+    workflow: workflowPage,
     reports: reportPage,
     badges: badgesPage,
     admin: adminPage,
@@ -1434,6 +1490,10 @@ async function completeTask(id) {
   }
 }
 const acts = {
+  "workflow-edit": () => {
+    workflowPlan = workflowKey = null;
+    render();
+  },
   "generate-weekly": async () => {
     const uid = S?.profile.user_id;
     toast("Generating reflection…");
@@ -1890,6 +1950,31 @@ document.addEventListener("submit", async (e) => {
         render();
         toast("Workspace ready");
       }
+    } else if (f.id === "workflow-generate") {
+      const uid = S.profile.user_id;
+      workflowDraft = { goal: obj.goal, kind: obj.kind, deadline: obj.deadline,
+        daily_minutes: Number(obj.daily_minutes), course_id: obj.course_id || "",
+        use_ai: fd.has("use_ai") };
+      const request = { ...workflowDraft, course_id: workflowDraft.course_id ? Number(workflowDraft.course_id) : null };
+      const plan = await api("workflow/preview", request);
+      if (S?.profile.user_id !== uid) return;
+      workflowPlan = { ...plan, slots: plan.slots.map(s => ({ ...s, selected: true })) };
+      workflowKey = crypto.randomUUID();
+      if (page === "workflow") render();
+    } else if (f.id === "workflow-save") {
+      if (!workflowPlan || !workflowKey) throw Error("Generate a plan first.");
+      const uid = S.profile.user_id;
+      const tasks = workflowPlan.tasks.map(t => ({ ...t }));
+      const slots = workflowPlan.slots.filter(s => s.selected).map(s => ({
+        task_index: s.task_index, start: s.start, end: s.end,
+      }));
+      const r = await api("workflow/apply", { request_key: workflowKey,
+        request: workflowPlan.request, tasks, slots });
+      if (S?.profile.user_id !== uid) return;
+      S = r;
+      workflowDraft = workflowPlan = workflowKey = null;
+      go("tasks");
+      toast("Study plan saved");
     } else if (f.id === "ai-form") {
       chat.push({ role: "user", text: obj.prompt });
       const p = obj.prompt;
@@ -1937,6 +2022,17 @@ document.addEventListener("submit", async (e) => {
 let debounce;
 document.addEventListener("input", (e) => {
   const t = e.target;
+  if (t.closest("#workflow-generate") && workflowDraft && t.name) {
+    workflowDraft[t.name] = t.type === "checkbox" ? t.checked : t.value;
+  }
+  if (t.dataset.wtask !== undefined && workflowPlan) {
+    const item = workflowPlan.tasks[Number(t.dataset.wtask)];
+    if (item) item[t.dataset.field] = t.dataset.field === "duration" ? Number(t.value) : t.value;
+  }
+  if (t.dataset.wslot !== undefined && workflowPlan) {
+    const item = workflowPlan.slots[Number(t.dataset.wslot)];
+    if (item) item[t.dataset.field] = t.type === "checkbox" ? t.checked : t.value;
+  }
   if (t.id === "palette-search") {
     clearTimeout(debounce);
     debounce = setTimeout(() => {

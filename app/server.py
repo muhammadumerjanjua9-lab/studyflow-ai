@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from ai_service import get_provider
 import google_auth
 import phase3
+import workflow_ai
 from pwa_icons import ICONS
 import base64
 
@@ -959,6 +960,57 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(
                         200, {"message": "Password changed. Other sessions signed out."}
                     )
+                if path == "/api/workflow/preview":
+                    prefs = json.loads(c.execute(
+                        "SELECT preferences FROM profiles WHERE user_id=?", (uid,)
+                    ).fetchone()[0])
+                    provider = None
+                    if d.get("use_ai") is True and os.getenv("AI_API_KEY"):
+                        with lock:
+                            hits = attempts.setdefault(("workflow-ai", uid), [])
+                            hits[:] = [t for t in hits if t > time.time() - 60]
+                            if len(hits) >= 5:
+                                return self.reply(429, {"error": "AI plan limit reached. Try again in a minute."})
+                            hits.append(time.time())
+                        provider = get_provider()
+                    result = workflow_ai.preview(c, uid, d, datetime.fromisoformat(stamp(c, uid)), prefs, provider)
+                    if d.get("use_ai") is True and not provider:
+                        result["notice"] = "AI is not configured. A template plan was generated."
+                    return self.reply(200, result)
+                if path == "/api/workflow/apply":
+                    key = workflow_ai.request_key(d.get("request_key"))
+                    c.execute("BEGIN IMMEDIATE")
+                    if c.execute("SELECT 1 FROM workflow_saves WHERE user_id=? AND request_key=?",
+                                 (uid, key)).fetchone():
+                        return self.reply(200, state(c, uid))
+                    now = datetime.fromisoformat(stamp(c, uid))
+                    prefs = json.loads(c.execute(
+                        "SELECT preferences FROM profiles WHERE user_id=?", (uid,)
+                    ).fetchone()[0])
+                    req = workflow_ai.validate_request(c, uid, d.get("request"), now)
+                    tasks = workflow_ai.clean_tasks(d.get("tasks"))
+                    slots = workflow_ai.validate_slots(d.get("slots"), tasks, req, now, prefs)
+                    ids = []
+                    for task in tasks:
+                        item = {**task, "kind": "Task", "due": req["deadline"],
+                                "course_id": req["course_id"]}
+                        validate(c, uid, "tasks", item)
+                        ids.append(c.execute(
+                            "INSERT INTO tasks(user_id,title,duration,priority,kind,due,course_id) VALUES(?,?,?,?,?,?,?)",
+                            (uid, item["title"], item["duration"], item["priority"], item["kind"],
+                             item["due"], item["course_id"])
+                        ).lastrowid)
+                    for slot in slots:
+                        i = slot["task_index"]
+                        event = {"title": tasks[i]["title"], "task_id": ids[i],
+                                 "course_id": req["course_id"], "kind": "Study",
+                                 "start": slot["start"], "end": slot["end"]}
+                        validate(c, uid, "events", event)
+                        c.execute("INSERT INTO events(user_id,title,task_id,course_id,kind,start,end) VALUES(?,?,?,?,?,?,?)",
+                                  (uid, event["title"], event["task_id"], event["course_id"],
+                                   event["kind"], event["start"], event["end"]))
+                    c.execute("INSERT INTO workflow_saves(user_id,request_key) VALUES(?,?)", (uid, key))
+                    return self.reply(200, state(c, uid))
                 if path == "/api/schedule":
                     slots = d.get("slots")
                     if not isinstance(slots, list) or not 1 <= len(slots) <= 100:
