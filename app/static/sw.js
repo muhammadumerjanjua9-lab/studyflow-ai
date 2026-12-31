@@ -1,4 +1,4 @@
-const CACHE = "studyflow-shell-v1.3.0";
+const CACHE = "studyflow-shell-v1.4.0";
 const PUBLIC = [
   "/offline.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png",
   "/style.css", "/app.js", "/ui.js", "/scheduler.mjs",

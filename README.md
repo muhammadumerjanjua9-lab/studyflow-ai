@@ -1,6 +1,6 @@
 # StudyFlow AI
 
-**Version 1.3.0** · [Release notes](CHANGELOG.md)
+**Version 1.4.0** · [Release notes](CHANGELOG.md)
 
 StudyFlow AI is a student productivity workspace for managing courses, assignments, exams, study time, habits and notes. It includes a reviewable scheduling engine and an optional AI study assistant.
 
@@ -40,6 +40,7 @@ Node is needed for the scheduler tests. GitHub Actions runs syntax checks and au
 - [Application setup and source layout](app/README.md)
 - [Software development life cycle and requirements](app/docs/SDLC.md)
 - [Architecture and data design](app/docs/ARCHITECTURE.md)
+- [Workflow AI guide](app/docs/WORKFLOW_AI.md)
 - [Phase 3 features and administration](app/docs/PHASE_3.md)
 - [Feature guide](app/docs/FEATURES.md)
 - [Product research](app/docs/RESEARCH.md)

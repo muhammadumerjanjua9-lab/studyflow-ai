@@ -1,4 +1,5 @@
 const paths = {
+  workflow: "M3 5h7v5H3z M14 14h7v5h-7z M10 7h5v4 M12 9l3 3 3-3 M6 10v7h5 M9 14l3 3-3 3",
   badges: "M12 3l3 2 4 1 1 4-1 4-3 3-4 2-4-2-3-3-1-4 1-4 4-1z M9 11l2 2 4-4",
   reports: "M5 3h10l4 4v14H5z M15 3v5h4 M8 17v-4 M12 17v-7 M16 17v-3",
   admin: "M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6z M9 12l2 2 4-5",
