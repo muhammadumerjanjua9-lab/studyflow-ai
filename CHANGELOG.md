@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+
+- Add a locally trained intent classifier and workspace-grounded assistant.
+- Include reproducible training data, model artifact, evaluation and integration tests.
+- Keep hosted AI available through explicit selection.
+
 ## 1.5.0
 
 - Add reusable workflow presets, saved workflow history and progress tracking.

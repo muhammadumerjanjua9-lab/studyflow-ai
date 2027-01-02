@@ -1113,12 +1113,10 @@ function aiPage() {
       "AI study assistant",
       "Plan, review and prioritize with your academic context.",
     ) +
-    (!S.ai_configured
-      ? `<div class="notice"><b>AI connection required</b><br>Set AI_API_KEY, AI_BASE_URL and AI_MODEL in the server’s .env file, then restart StudyFlow. The assistant will use your workspace only after a request is sent.</div>`
-      : "") +
+    `<div class="notice"><b>StudyFlow Local Assistant</b><br>A trained intent classifier answers supported workspace questions on your server. It can summarize your data and suggest starter tasks. It does not generate open-ended answers.</div>` +
     `<section class="panel"><div class="panel-head"><div><h2>Study conversation</h2><p class="sub">Your tasks and calendar provide context for each request.</p></div></div>
  <div class="chat" id="chat">${chat.map((m, i) => `<div class="bubble ${m.role === "user" ? "user" : ""}">${esc(m.text)}${m.tasks?.length ? `<div style="margin-top:9px">${m.tasks.map((t) => `<div>• ${esc(t.title)} · ${t.duration}m</div>`).join("")}<button class="btn-secondary-sf" data-ai-save="${i}" ${m.saved ? "disabled" : ""}>${m.saved ? "Saved" : "Review tasks"}</button></div>` : ""}</div>`).join("") || empty("Ask for a study plan or a summary of your workload.", "spark")}</div>
- <form id="ai-form"><textarea name="prompt" required maxlength="3000" placeholder="Ask about your upcoming exams or study schedule…" ${S.ai_configured ? "" : "disabled"}></textarea><div class="modal-actions"><button class="btn-primary-sf" ${S.ai_configured ? "" : "disabled"}>Send request ${icon("arrow")}</button></div></form></section>`
+ <form id="ai-form"><textarea name="prompt" required maxlength="3000" placeholder="Ask about your tasks, calendar or focus time…"></textarea>${S.ai_configured ? '<label>Assistant engine<select name="engine"><option value="local">StudyFlow Local</option><option value="hosted">Hosted AI provider</option></select></label><p class="sub">Hosted AI sends workspace context to your configured provider and may incur charges.</p>' : ""}<div class="modal-actions"><button class="btn-primary-sf">Send request ${icon("arrow")}</button></div></form></section>`
   );
 }
 let phaseRequest = 0, phaseError = "";
@@ -1149,7 +1147,7 @@ function reportPage() {
   <div class="phase-grid">${[[m.focus_minutes,"Focus minutes"],[m.focus_sessions,"Focus sessions"],[m.completed_tasks,"Tasks completed"],[m.habit_checkins,"Habit check-ins"]].map(([v,l]) => `<div class="phase-tile"><strong>${esc(v)}</strong><span>${esc(l)}</span></div>`).join("")}</div></section>
   <section class="panel chartpanel"><h2>AI reflection</h2>${r.report ? `<p class="note-body">${esc(r.report)}</p>` :
     `<p class="sub">Generate suggestions using only the totals above. This sends those totals to the configured AI provider.</p>
-    ${S.ai_configured ? button("Generate reflection","generate-weekly","spark","btn-primary-sf") : '<p class="sub">AI is not configured on this server.</p>'}</`}</section>`;
+    ${S.ai_configured ? button("Generate reflection","generate-weekly","spark","btn-primary-sf") : '<p class="sub">Hosted AI is not configured on this server.</p>'}</`}</section>`;
 }
 function badgesPage() {
   return heading("Achievements", "Earn badges as you study and complete goals.") +
@@ -1253,8 +1251,8 @@ function workflowPage() {
         <div class="formfield"><label>Deadline<input type="datetime-local" name="deadline" required value="${esc(d.deadline)}"></label></div>
         <div class="formfield"><label>Daily study minutes<input type="number" name="daily_minutes" min="30" max="240" required value="${d.daily_minutes}"></label></div>
       </div>
-      <label class="workflow-check"><input type="checkbox" name="use_ai" ${d.use_ai ? "checked" : ""} ${S.ai_configured ? "" : "disabled"}> Use AI to suggest tasks</label>
-      <p class="sub">${S.ai_configured ? "Optional. Sends your goal, plan type, deadline and daily minutes to the configured AI provider. Usage may incur charges." : "AI is not configured. A built-in study template is available."} Your study hours and calendar are checked on the server.</p>
+      <label class="workflow-check"><input type="checkbox" name="use_ai" ${d.use_ai ? "checked" : ""} ${S.ai_configured ? "" : "disabled"}> Use hosted AI to suggest tasks</label>
+      <p class="sub">${S.ai_configured ? "Optional. Sends your goal, plan type, deadline and daily minutes to the configured AI provider. Usage may incur charges." : "Hosted AI is not configured. A built-in study template is available."} Your study hours and calendar are checked on the server.</p>
       <button type="submit" class="btn-primary-sf">Generate plan</button>
     </form></section>` + workflowDashboard();
   const p = workflowPlan;
@@ -1653,12 +1651,8 @@ const acts = {
   },
   schedule: scheduleProposal,
   "daily-brief": async () => {
-    if (!S.ai_configured) {
-      go("spark");
-      return;
-    }
     const prompt =
-      "Prepare a concise daily study brief with priorities and realistic recommendations for today.";
+      "Give me a daily study brief";
     modal(
       "Daily AI brief",
       '<div class="loading"><span class="spinner"></span> Preparing your brief</div>',
@@ -2078,7 +2072,7 @@ document.addEventListener("submit", async (e) => {
       const p = obj.prompt;
       f.reset();
       render();
-      const r = await api("ai", { prompt: p });
+      const r = await api("ai", { prompt: p, engine: obj.engine || "local" });
       chat.push({ role: "assistant", text: r.answer, tasks: r.tasks });
       render();
       $("#chat")?.scrollTo(0, 999999);

@@ -1,0 +1,38 @@
+{
+  "plan": {
+    "train": ["Plan my study week", "Create a study plan for my exam", "Help me prepare for an assignment", "Break down my study goal into tasks", "Make a revision plan", "Suggest study tasks for my exam", "Give me a study roadmap", "Plan my homework preparation", "Help me organize exam revision", "Create a learning plan for this week", "Suggest steps to finish my assignment", "Build a study plan for tomorrow"],
+    "test": ["Can you make a revision roadmap for my exam", "Break my homework into study tasks", "Suggest a learning plan for the week"]
+  },
+  "tasks": {
+    "train": ["Show my unfinished tasks", "What tasks are due soon", "List my pending assignments", "Which tasks should I prioritize", "Summarize my to do list", "Show high priority tasks", "What work is overdue", "How many tasks are left", "Review my incomplete tasks", "Which homework deadlines are close", "List my open tasks", "What should I finish first from my tasks"],
+    "test": ["Which of my tasks are overdue", "Show the high priority items on my todo list", "How many unfinished tasks do I have"]
+  },
+  "calendar": {
+    "train": ["Show my calendar", "What classes do I have today", "List upcoming events", "When is my next class", "Show my study schedule", "What is on my timetable", "Do I have events this week", "Check my calendar appointments", "What is scheduled tomorrow", "Show my upcoming calendar blocks", "List today's classes", "Tell me my next scheduled event"],
+    "test": ["What is on my calendar this week", "When is the next scheduled class", "List my upcoming events please"]
+  },
+  "focus": {
+    "train": ["How much focus time did I log", "Show my focus sessions", "How many study minutes today", "Review my focus timer activity", "What is my daily focus total", "Summarize my pomodoro sessions", "Check my focus goal progress", "How long have I focused today", "Show tracked study time", "What is my focus session count", "Calculate my logged focus minutes", "Review my study timer history"],
+    "test": ["How many minutes of focus did I log today", "Show my pomodoro session history", "Am I close to my focus goal"]
+  },
+  "habits": {
+    "train": ["Show my habits", "Review my habit streaks", "Which habits are due today", "How is my daily habit routine", "List my habit check ins", "Check my habit progress", "Show my tracked habits", "What habit did I complete today", "Summarize my habit logs", "Review my daily routines", "Which habit checkins are missing", "Tell me about my habit consistency"],
+    "test": ["Which habits did I check in today", "Show my daily habit consistency", "Review my habit log history"]
+  },
+  "progress": {
+    "train": ["Summarize my academic progress", "Give me a weekly study report", "How productive was I this week", "Show my completion statistics", "How many tasks have I completed", "Give me a daily study brief", "Review my overall progress", "Summarize my productivity metrics", "How is my workspace progress", "Show my study achievements", "Give me an overview of my study performance", "How well am I doing this week"],
+    "test": ["Summarize my productivity this week", "Give me an overview of my progress", "How many tasks have I completed overall"]
+  },
+  "courses": {
+    "train": ["List my courses", "Show my enrolled courses", "What subjects am I taking", "Summarize my course workload", "Which courses have tasks", "Show course names", "Review my classes by course", "What courses are in my workspace", "List my academic subjects", "Show my course instructors", "Which subjects have the most tasks", "Review my course list"],
+    "test": ["Which courses am I enrolled in", "List the subjects in my workspace", "Show my course workload breakdown"]
+  },
+  "help": {
+    "train": ["How do I use StudyFlow", "What can this assistant do", "Help me use the dashboard", "How do I create a workflow", "Explain the workspace features", "How do I add a task", "How can I log focus sessions", "Where do I change study hours", "Show me how to use the planner", "What features are available", "How do I add a course", "Help with StudyFlow settings"],
+    "test": ["What features does StudyFlow offer", "How do I add a new task", "Explain how to use the planner"]
+  },
+  "outside": {
+    "train": ["What is the weather in Paris", "Write a recipe for pizza", "Who won the football match", "What is the stock price today", "Tell me a joke about cats", "Translate this sentence into French", "What is the capital of Japan", "Book a flight to London", "Recommend a movie to watch", "Solve this equation for me", "Write a poem about the ocean", "Tell me the news today"],
+    "test": ["What is the weather tomorrow in Paris", "Book me a flight to London", "Write a recipe for pasta"]
+  }
+}

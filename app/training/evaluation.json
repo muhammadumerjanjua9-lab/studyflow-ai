@@ -1,0 +1,34 @@
+{
+  "correct": 27,
+  "total": 27,
+  "accuracy": 1.0,
+  "confusion": {
+    "plan": {
+      "plan": 3
+    },
+    "tasks": {
+      "tasks": 3
+    },
+    "calendar": {
+      "calendar": 3
+    },
+    "focus": {
+      "focus": 3
+    },
+    "habits": {
+      "habits": 3
+    },
+    "progress": {
+      "progress": 3
+    },
+    "courses": {
+      "courses": 3
+    },
+    "help": {
+      "help": 3
+    },
+    "outside": {
+      "outside": 3
+    }
+  }
+}
