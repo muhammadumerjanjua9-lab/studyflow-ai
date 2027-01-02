@@ -208,7 +208,7 @@ class ApiTests(unittest.TestCase):
     def test_ai_missing_and_provider_validation(self):
         self.client.register()
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(self.client.call("ai", {"prompt": "Plan my week"})[0], 400)
+            self.assertEqual(self.client.call("ai", {"prompt": "Plan my week", "engine": "hosted"})[0], 400)
         with server.conn() as c:
             uid = c.execute("SELECT id FROM users").fetchone()[0]
             response = {

@@ -25,6 +25,7 @@ import google_auth
 import phase3
 import workflow_ai
 import workflow_runs
+import local_assistant
 from pwa_icons import ICONS
 import base64
 
@@ -1081,7 +1082,15 @@ class Handler(BaseHTTPRequestHandler):
                     prompt = str(d.get("prompt", "")).strip()
                     if not prompt or len(prompt) > 3000:
                         raise ValueError("Enter a prompt under 3000 characters")
-                    return self.reply(200, ai_call(c, uid, prompt))
+                    engine = d.get("engine", "local")
+                    if engine == "hosted":
+                        return self.reply(200, ai_call(c, uid, prompt))
+                    if engine != "local":
+                        raise ValueError("Unknown assistant engine.")
+                    out = local_assistant.respond(c, uid, prompt, datetime.fromisoformat(stamp(c, uid)))
+                    c.execute("INSERT INTO ai_interactions(user_id,prompt,response) VALUES(?,?,?)",
+                              (uid, prompt, json.dumps(out)))
+                    return self.reply(200, out)
                 parts = path.strip("/").split("/")
                 if len(parts) in (2, 3) and parts[0] == "api" and parts[1] in FIELDS:
                     table = parts[1]
