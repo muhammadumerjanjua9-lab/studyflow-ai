@@ -1,6 +1,6 @@
 # StudyFlow AI
 
-**Version 1.4.0** · [Release notes](CHANGELOG.md)
+**Version 1.5.0** · [Release notes](CHANGELOG.md)
 
 StudyFlow AI is a student productivity workspace for managing courses, assignments, exams, study time, habits and notes. It includes a reviewable scheduling engine and an optional AI study assistant.
 

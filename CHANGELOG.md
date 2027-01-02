@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+
+- Add reusable workflow presets, saved workflow history and progress tracking.
+- Add reviewed adaptive scheduling for unfinished tasks, with conflict checks and retry protection.
+- Add migration 009, account-isolation and rollback tests, and the five-phase guide.
+
 ## 1.4.0
 
 - Add Workflow AI foundation and a reviewable study planner for exams, assignments and general goals.

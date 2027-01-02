@@ -24,6 +24,7 @@ from ai_service import get_provider
 import google_auth
 import phase3
 import workflow_ai
+import workflow_runs
 from pwa_icons import ICONS
 import base64
 
@@ -603,6 +604,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(401, {"error": "Sign in required"})
                 if path == "/api/state":
                     return self.reply(200, state(c, uid))
+                if path == "/api/workflow/runs":
+                    return self.reply(200, workflow_runs.dashboard(c, uid, datetime.fromisoformat(stamp(c, uid))))
+                if path.startswith("/api/workflow/runs/"):
+                    try:
+                        ident = int(path.rsplit("/", 1)[1])
+                        result = workflow_runs.detail(c, uid, ident, datetime.fromisoformat(stamp(c, uid)))
+                    except (ValueError, TypeError):
+                        return self.reply(404, {"error": "Workflow not found."})
+                    return self.reply(200, result)
                 if path == "/api/weekly-report":
                     return self.reply(200, phase3.weekly(c, uid, stamp(c, uid)))
                 if path == "/api/admin":
@@ -1000,15 +1010,44 @@ class Handler(BaseHTTPRequestHandler):
                             (uid, item["title"], item["duration"], item["priority"], item["kind"],
                              item["due"], item["course_id"])
                         ).lastrowid)
+                    event_ids = []
                     for slot in slots:
                         i = slot["task_index"]
                         event = {"title": tasks[i]["title"], "task_id": ids[i],
                                  "course_id": req["course_id"], "kind": "Study",
                                  "start": slot["start"], "end": slot["end"]}
                         validate(c, uid, "events", event)
-                        c.execute("INSERT INTO events(user_id,title,task_id,course_id,kind,start,end) VALUES(?,?,?,?,?,?,?)",
+                        event_ids.append(c.execute("INSERT INTO events(user_id,title,task_id,course_id,kind,start,end) VALUES(?,?,?,?,?,?,?)",
                                   (uid, event["title"], event["task_id"], event["course_id"],
-                                   event["kind"], event["start"], event["end"]))
+                                   event["kind"], event["start"], event["end"])).lastrowid)
+                    workflow_runs.create(c, uid, req, d.get("source"), ids, event_ids)
+                    c.execute("INSERT INTO workflow_saves(user_id,request_key) VALUES(?,?)", (uid, key))
+                    return self.reply(200, state(c, uid))
+                if path == "/api/workflow/archive":
+                    c.execute("BEGIN IMMEDIATE")
+                    workflow_runs.archive(c, uid, d.get("run_id"), d.get("archived"))
+                    return self.reply(200, {"ok": True})
+                if path in ("/api/workflow/replan/preview", "/api/workflow/replan/apply"):
+                    applying = path.endswith("/apply")
+                    if applying:
+                        key = workflow_ai.request_key(d.get("request_key"))
+                        c.execute("BEGIN IMMEDIATE")
+                        if c.execute("SELECT 1 FROM workflow_saves WHERE user_id=? AND request_key=?", (uid, key)).fetchone():
+                            return self.reply(200, state(c, uid))
+                    now = datetime.fromisoformat(stamp(c, uid))
+                    prefs = json.loads(c.execute("SELECT preferences FROM profiles WHERE user_id=?", (uid,)).fetchone()[0])
+                    if not applying:
+                        return self.reply(200, workflow_runs.replan_preview(c, uid, d.get("run_id"), d.get("deadline"), now, prefs))
+                    req, tasks, slots, info = workflow_runs.validate_replan(c, uid, d.get("run_id"), d.get("deadline"), d.get("slots"), now, prefs)
+                    event_ids = []
+                    for slot in slots:
+                        task = tasks[slot["task_index"]]
+                        event = {"title": task["title"], "task_id": task["task_id"], "course_id": req["course_id"],
+                                 "kind": "Study", "start": slot["start"], "end": slot["end"]}
+                        validate(c, uid, "events", event)
+                        event_ids.append(c.execute("INSERT INTO events(user_id,title,task_id,course_id,kind,start,end) VALUES(?,?,?,?,?,?,?)",
+                            (uid, event["title"], event["task_id"], event["course_id"], event["kind"], event["start"], event["end"])).lastrowid)
+                    workflow_runs.finish_replan(c, uid, d["run_id"], req, info, event_ids)
                     c.execute("INSERT INTO workflow_saves(user_id,request_key) VALUES(?,?)", (uid, key))
                     return self.reply(200, state(c, uid))
                 if path == "/api/schedule":
