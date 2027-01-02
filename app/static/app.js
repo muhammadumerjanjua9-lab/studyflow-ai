@@ -67,6 +67,7 @@ const nav = [
 const names = Object.fromEntries(nav);
 let reportData = null, adminData = null, installPrompt = null;
 let workflowDraft = null, workflowPlan = null, workflowKey = null;
+let workflowRuns = null, workflowRun = null, workflowReplan = null, workflowReplanKey = null, workflowDeadline = "";
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault();
   installPrompt = event;
@@ -201,7 +202,9 @@ function go(p) {
   query = "";
   document.body.classList.remove("nav-open");
   closeModal();
+  if (p === "workflow") { workflowRun = workflowReplan = workflowReplanKey = null; workflowRuns = null; }
   render();
+  if (p === "workflow") loadWorkflowRuns();
   if (p === "reports" || p === "admin") loadPhasePage(p);
   window.scrollTo(0, 0);
 }
@@ -1163,7 +1166,72 @@ function adminPage() {
   ${a.days.map(d => `<div class="activity-row"><span>${esc(d.day)}</span><progress max="${max}" value="${d.active_users}"></progress><b>${d.active_users}</b></div><p class="sub">Page views · ${d.page_views}</p>`).join("")}</section>
   <section class="panel chartpanel"><h2>Database</h2><p class="sub">${esc(a.database)}</p></section>`;
 }
+function workflowDashboard() {
+  if (!workflowRuns) return '<section class="panel workflow-panel"><p class="sub">Loading workflows…</p></section>';
+  const { templates, runs } = workflowRuns;
+  return `<section class="panel workflow-panel"><h2>Reusable templates</h2>
+    <div class="phase-grid">${templates.map(t => `<div class="phase-tile"><strong>${esc(t.name)}</strong><p class="sub">${esc(t.description)}</p>
+      <button class="btn-secondary-sf" data-wtemplate="${esc(t.key)}">Use template</button></div>`).join("")}</div></section>
+    <section class="panel workflow-panel"><h2>Workflow history</h2>
+    ${runs.length ? runs.map(r => `<div class="workflow-task"><strong>${esc(r.goal)}</strong>
+      <p class="sub">${esc(r.kind)} · ${esc(r.deadline.replace("T"," "))} ${r.archived ? " · Archived" : ""}</p>
+      <progress max="${Math.max(1,r.progress.total)}" value="${r.progress.done}"></progress>
+      <p class="sub">${r.progress.done}/${r.progress.total} tasks done</p>
+      <button class="btn-secondary-sf" data-wrun="${r.id}">View workflow</button></div>`).join("") :
+      '<p class="sub">Saved plans will appear here.</p>'}</section>`;
+}
+async function loadWorkflowRuns() {
+  const uid = S?.profile.user_id;
+  try {
+    const data = await api("workflow/runs");
+    if (S?.profile.user_id === uid && page === "workflow") {
+      workflowRuns = data;
+      if (!workflowRun && !workflowPlan) render();
+    }
+  } catch (e) { if (page === "workflow" && S?.profile.user_id === uid) toast(e.message); }
+}
+async function openWorkflowRun(id) {
+  const uid = S?.profile.user_id;
+  const data = await api("workflow/runs/" + id);
+  if (page !== "workflow" || S?.profile.user_id !== uid) return;
+  workflowRun = data;
+  workflowReplan = workflowReplanKey = null;
+  const deadline = new Date(data.deadline);
+  if (!Number.isFinite(deadline.getTime()) || deadline <= wallNow()) {
+    deadline.setTime(wallNow().getTime());
+    deadline.setDate(deadline.getDate()+7);
+    deadline.setHours(18,0,0,0);
+  }
+  workflowDeadline = toLocal(deadline);
+  render();
+}
+function workflowDetailPage() {
+  const r = workflowRun, p = r.progress;
+  return heading("Workflow details", "Review progress and adjust your study schedule.") +
+    `<section class="panel workflow-panel"><button class="btn-secondary-sf" data-act="workflow-back">Back to workflows</button>
+    <h2>${esc(r.goal)}</h2><p class="sub">${esc(r.kind)} · Deadline ${esc(r.deadline.replace("T"," "))}</p>
+    <progress max="${Math.max(1,p.total)}" value="${p.done}"></progress>
+    <p class="sub">${p.done}/${p.total} tasks done · ${p.upcoming_blocks} upcoming blocks · ${p.past_uncompleted_blocks} past blocks on unfinished tasks</p>
+    ${r.tasks.map(t => `<div class="workflow-task"><strong>${esc(t.title)}</strong><p class="sub">${esc(t.status)} · ${t.actual}/${t.duration} minutes logged</p></div>`).join("")}
+    <button class="btn-secondary-sf" data-warchive="${r.archived ? "restore" : "archive"}">${r.archived ? "Restore workflow" : "Archive workflow"}</button>
+    </section>
+    ${r.archived ? "" : `<section class="panel workflow-panel"><h2>Adapt your schedule</h2>
+      <p class="sub">Keep existing future blocks and propose time for unfinished work. Saving updates unfinished task deadlines.</p>
+      ${workflowReplan ? `<form id="workflow-replan-save">
+        ${workflowReplan.slots.map((s,i) => `<div class="workflow-slot">
+          <label class="workflow-check"><input type="checkbox" data-rslot="${i}" data-field="selected" ${s.selected ? "checked" : ""}> ${esc(workflowReplan.tasks.find(t => t.task_id === s.task_id)?.title || "Study block")}</label>
+          <div class="twofield"><div class="formfield"><label>Start<input type="datetime-local" required data-rslot="${i}" data-field="start" value="${esc(s.start)}"></label></div>
+          <div class="formfield"><label>End<input type="datetime-local" required data-rslot="${i}" data-field="end" value="${esc(s.end)}"></label></div></div></div>`).join("")}
+        ${workflowReplan.remaining.some(n => n > 0) ? '<p class="sub">Some work could not be scheduled within the deadline.</p>' : ""}
+        <button class="btn-primary-sf" type="submit">Save reviewed changes</button>
+        <button class="btn-secondary-sf" type="button" data-act="workflow-replan-edit">Edit deadline</button>
+      </form>` : `<form id="workflow-replan-preview"><div class="formfield"><label>Deadline<input type="datetime-local" name="deadline" required value="${esc(workflowDeadline)}"></label></div>
+      <button class="btn-primary-sf" type="submit">Preview adjustments</button></form>`}</section>`}
+    <section class="panel workflow-panel"><h2>History</h2>${r.updates.map(u => `<p class="sub">${esc(u.action)} · ${esc(u.created)} UTC · ${u.blocks_added} blocks added</p>`).join("")}</section>`;
+}
+
 function workflowPage() {
+  if (workflowRun) return workflowDetailPage();
   if (!workflowDraft) {
     const deadline = wallNow();
     deadline.setDate(deadline.getDate() + 7);
@@ -1188,7 +1256,7 @@ function workflowPage() {
       <label class="workflow-check"><input type="checkbox" name="use_ai" ${d.use_ai ? "checked" : ""} ${S.ai_configured ? "" : "disabled"}> Use AI to suggest tasks</label>
       <p class="sub">${S.ai_configured ? "Optional. Sends your goal, plan type, deadline and daily minutes to the configured AI provider. Usage may incur charges." : "AI is not configured. A built-in study template is available."} Your study hours and calendar are checked on the server.</p>
       <button type="submit" class="btn-primary-sf">Generate plan</button>
-    </form></section>`;
+    </form></section>` + workflowDashboard();
   const p = workflowPlan;
   return h + `<section class="panel workflow-panel">
     <div class="panel-head"><h2>Review your plan</h2></div>
@@ -1260,6 +1328,7 @@ function authPage(mode = "login") {
   S = null;
   reportData = adminData = null;
   workflowDraft = workflowPlan = workflowKey = null;
+  workflowRuns = workflowRun = workflowReplan = workflowReplanKey = null;
   phaseRequest++;
   chrome();
   const register = mode === "register",
@@ -1490,6 +1559,8 @@ async function completeTask(id) {
   }
 }
 const acts = {
+  "workflow-back": () => { workflowRun = workflowReplan = workflowReplanKey = null; render(); loadWorkflowRuns(); },
+  "workflow-replan-edit": () => { workflowReplan = workflowReplanKey = null; render(); },
   "workflow-edit": () => {
     workflowPlan = workflowKey = null;
     render();
@@ -1683,6 +1754,19 @@ document.addEventListener("click", async (e) => {
       b.setAttribute("aria-label", (visible ? "Hide " : "Show ") + input.name.replace("current", "current password"));
       b.innerHTML = icon(visible ? "eyeoff" : "eye");
       return;
+    }
+    if (d.wtemplate) {
+      const t = workflowRuns?.templates.find(x => x.key === d.wtemplate);
+      if (!t) return;
+      const end = wallNow(); end.setDate(end.getDate()+t.days); end.setHours(18,0,0,0);
+      workflowDraft = {goal:t.goal, kind:t.kind, deadline:toLocal(end), daily_minutes:t.daily_minutes, course_id:"", use_ai:false};
+      workflowPlan = workflowKey = null; render(); window.scrollTo(0,0); return;
+    }
+    if (d.wrun) { await openWorkflowRun(Number(d.wrun)); return; }
+    if (d.warchive && workflowRun) {
+      const id = workflowRun.id;
+      await api("workflow/archive", {run_id:id, archived:d.warchive === "archive"});
+      await openWorkflowRun(id); toast("Workflow updated"); return;
     }
     if (d.nav) {
       go(d.nav);
@@ -1969,12 +2053,26 @@ document.addEventListener("submit", async (e) => {
         task_index: s.task_index, start: s.start, end: s.end,
       }));
       const r = await api("workflow/apply", { request_key: workflowKey,
-        request: workflowPlan.request, tasks, slots });
+        request: workflowPlan.request, source: workflowPlan.source, tasks, slots });
       if (S?.profile.user_id !== uid) return;
       S = r;
       workflowDraft = workflowPlan = workflowKey = null;
-      go("tasks");
+      go("workflow");
       toast("Study plan saved");
+    } else if (f.id === "workflow-replan-preview") {
+      const id = workflowRun.id, uid = S.profile.user_id;
+      workflowDeadline = obj.deadline;
+      const r = await api("workflow/replan/preview", {run_id:id, deadline:workflowDeadline});
+      if (S?.profile.user_id !== uid || page !== "workflow" || workflowRun?.id !== id) return;
+      workflowReplan = {...r, slots:r.slots.map(s => ({...s, task_id:r.tasks[s.task_index].task_id, selected:true}))};
+      workflowReplanKey = crypto.randomUUID(); render();
+    } else if (f.id === "workflow-replan-save") {
+      if (!workflowRun || !workflowReplan || !workflowReplanKey) throw Error("Preview adjustments first.");
+      const id = workflowRun.id, uid = S.profile.user_id;
+      const slots = workflowReplan.slots.filter(s => s.selected).map(({task_id,start,end}) => ({task_id,start,end}));
+      const r = await api("workflow/replan/apply", {run_id:id, deadline:workflowDeadline, slots, request_key:workflowReplanKey});
+      if (S?.profile.user_id !== uid) return;
+      S = r; await openWorkflowRun(id); toast("Schedule updated");
     } else if (f.id === "ai-form") {
       chat.push({ role: "user", text: obj.prompt });
       const p = obj.prompt;
@@ -2024,6 +2122,10 @@ document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.closest("#workflow-generate") && workflowDraft && t.name) {
     workflowDraft[t.name] = t.type === "checkbox" ? t.checked : t.value;
+  }
+  if (t.dataset.rslot !== undefined && workflowReplan) {
+    const item = workflowReplan.slots[Number(t.dataset.rslot)];
+    if (item) item[t.dataset.field] = t.type === "checkbox" ? t.checked : t.value;
   }
   if (t.dataset.wtask !== undefined && workflowPlan) {
     const item = workflowPlan.tasks[Number(t.dataset.wtask)];

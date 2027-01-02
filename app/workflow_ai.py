@@ -118,7 +118,7 @@ def busy_intervals(c, uid, start, end):
     return sorted(intervals)
 
 
-def schedule(c, uid, req, tasks, now, prefs):
+def schedule(c, uid, req, tasks, now, prefs, daily_used=None):
     deadline = wall_time(req["deadline"])
     opening, closing = availability(prefs)
     busy = busy_intervals(c, uid, now, deadline)
@@ -128,7 +128,7 @@ def schedule(c, uid, req, tasks, now, prefs):
     cursor += timedelta(minutes=(-cursor.minute) % 5)
     day = now.date()
     while day <= deadline.date():
-        left = req["daily_minutes"]
+        left = max(0, req["daily_minutes"] - (daily_used or {}).get(day, 0))
         start = max(cursor, datetime.combine(day, opening))
         end = min(deadline, datetime.combine(day, closing))
         for index, task in enumerate(tasks):
